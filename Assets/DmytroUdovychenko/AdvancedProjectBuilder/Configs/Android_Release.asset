@@ -14,11 +14,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   UseAppBundle: 0
   SplitApplicationBinary: 0
-  UseKeystore: 1
-  AndroidKeystorePath: Assets/DmytroUdovychenko/AdvancedProjectBuilder/Examples/key.keystore
-  AndroidKeystorePass: 12345678
-  AndroidKeyaliasName: Advanced Project Builder
-  AndroidKeyaliasPass: qwerty
+  UseKeystore: 0
+  AndroidKeystorePath:
+  AndroidKeyaliasName:
   BuildTarget: 13
   BuildOptions: 524288
   BuildConfigType: 3

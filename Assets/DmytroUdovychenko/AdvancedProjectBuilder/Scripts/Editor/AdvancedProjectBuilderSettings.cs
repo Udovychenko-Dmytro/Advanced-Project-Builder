@@ -23,6 +23,7 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
 
     public static class AdvancedProjectBuilderSettings
     {
+        public const string Version    = "1.3.0";
         public const string Name       = "AdvancedProjectBuilder";
         public const string DebugName  = "[" + Name +"]";
         public const string FolderPath = "Assets/DmytroUdovychenko/" + Name;
@@ -93,9 +94,14 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
                 case BuildTarget.Android:
                     return new AndroidExtension();
                 case BuildTarget.iOS:
-                   return new iOSExtension();
+                    return new IosExtension();
                 case BuildTarget.StandaloneOSX:
                     return new StandaloneOSXExtension();
+                case BuildTarget.StandaloneWindows:
+                case BuildTarget.StandaloneWindows64:
+                    return new WindowsExtension();
+                case BuildTarget.StandaloneLinux64:
+                    return new LinuxExtension();
                 default:
                     return null;
             }

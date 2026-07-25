@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 
-UNITY_PATH="/Applications/Unity/Hub/Editor/2021.3.45f2/Unity.app/Contents/MacOS/Unity"
-PROJECT_PATH="/Users/dmytroudovychenko/Dev/My/Tools/advanced-project-builder"
+UNITY_PATH="/Applications/Unity/Hub/Editor/2022.3.62f3/Unity.app/Contents/MacOS/Unity"
+PROJECT_PATH="${PROJECT_PATH:-$HOME/Projects/advanced-project-builder}"
 BUILD_METHOD="DmytroUdovychenko.AdvancedProjectBuilderTool.AdvancedProjectBuilderCommandLine.Build"
-BUILD_PATH_NAME="/Users/dmytroudovychenko/Dev/Builds"
-BUILD_FILE_NAME="Commandline-MacOS"
+BUILD_PATH_NAME="${BUILD_PATH_NAME:-$HOME/Builds}"
+BUILD_FILE_NAME="Commandline-MacOS.app"
+APPLE_TEAM_ID="${APPLE_TEAM_ID:?Set APPLE_TEAM_ID to your 10-character Apple Developer Team ID}"
 
 "$UNITY_PATH" \
   -batchmode \
@@ -18,8 +19,8 @@ BUILD_FILE_NAME="Commandline-MacOS"
   -BUILD_PLATFORM="StandaloneOSX" \
   -BUILD_OPTION="Development;CompressWithLz4HC" \
   \
-  -BUNDLE_ID="com.commandline.StandaloneOSX" \
+  -BUNDLE_ID="com.example.game" \
   -BUILD_VERSION="333" \
   -BUILD_VERSION_NUMBER="444" \
   \
-  -APPLE_DEVELOPER_TEAM_ID="TeamId"
+  -APPLE_DEVELOPER_TEAM_ID="$APPLE_TEAM_ID"

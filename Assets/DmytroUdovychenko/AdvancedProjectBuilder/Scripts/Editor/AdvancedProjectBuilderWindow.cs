@@ -25,6 +25,7 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
         private List<AdvancedProjectBuilderConfig> m_buildSettingsList = new List<AdvancedProjectBuilderConfig>();
         private AdvancedProjectBuilderSettingsMain m_settingsMain;
         private ReorderableList                    m_configurationsList;
+        private Editor                             m_settingsEditor;
 
         private Vector2 m_editScrollPos = Vector2.zero;
 
@@ -41,6 +42,24 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
             LoadSettingsOrder();
             LoadConfigurations();
             InitializeOrderedSettings();
+        }
+
+        private void OnDisable()
+        {
+            if (m_settingsEditor != null)
+            {
+                DestroyImmediate(m_settingsEditor);
+            }
+        }
+
+        /// <summary>
+        /// Config assets can be created, deleted or renamed outside this window (Project view,
+        /// version control, another tool). Without this the list only refreshed on reopen.
+        /// </summary>
+        private void OnProjectChange()
+        {
+            LoadConfigurations();
+            Repaint();
         }
 
         private void OnGUI()
@@ -114,7 +133,7 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
                 GUI.backgroundColor = originalColor;
 
                 // "Open" button
-                Rect openButtonRect = new Rect(rect.x + objectFieldWidth + buildButton + 20f, rect.y, buildButton, rect.height);
+                Rect openButtonRect = new Rect(rect.x + objectFieldWidth + buildButton + 20f, rect.y, openButtonWidth, rect.height);
                 if (GUI.Button(openButtonRect, "Open"))
                 {
                     m_currentExportSettings = settings;
@@ -223,18 +242,29 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
                 return;
             }
 
-            // Edit Configuration Name
+            // Edit Configuration Name.
+            // DelayedTextField commits only on Enter / focus loss — a plain TextField would
+            // fire on every keystroke and physically rename the asset once per character typed.
             string assetPath    = AssetDatabase.GetAssetPath(m_currentExportSettings);
             string assetName    = Path.GetFileNameWithoutExtension(assetPath);
-            string newAssetName = EditorGUILayout.TextField("Config Name:", assetName);
+            string newAssetName = EditorGUILayout.DelayedTextField("Config Name:", assetName);
 
             if (newAssetName != assetName && !string.IsNullOrEmpty(newAssetName))
             {
-                string newAssetPath = Path.Combine(Path.GetDirectoryName(assetPath), newAssetName + ".asset");
-                if (AssetDatabase.MoveAsset(assetPath, newAssetPath).StartsWith("Assets/"))
+                // RenameAsset returns an empty string on SUCCESS and an error message on
+                // failure — the previous MoveAsset().StartsWith("Assets/") check was inverted,
+                // so the save/reload branch never ran on a successful rename.
+                string renameError = AssetDatabase.RenameAsset(assetPath, newAssetName);
+                if (string.IsNullOrEmpty(renameError))
                 {
+                    // RenameAsset preserves the object reference. Reloading it is unnecessary
+                    // and Path.Combine would produce backslashes that AssetDatabase rejects on
+                    // Windows.
                     AssetDatabase.SaveAssets();
-                    m_currentExportSettings = AssetDatabase.LoadAssetAtPath<AdvancedProjectBuilderConfig>(newAssetPath);
+                }
+                else
+                {
+                    Debug.LogError($"{AdvancedProjectBuilderSettings.DebugName}: Failed to rename config to '{newAssetName}': {renameError}");
                 }
             }
 
@@ -244,8 +274,10 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
             {
                 EditorGUI.BeginChangeCheck();
 
-                Editor settingsEditor = Editor.CreateEditor(m_currentExportSettings);
-                settingsEditor.OnInspectorGUI();
+                // Reuses one editor instance across repaints; creating a new Editor
+                // every OnGUI call leaks editor objects until the next domain reload.
+                Editor.CreateCachedEditor(m_currentExportSettings, null, ref m_settingsEditor);
+                m_settingsEditor.OnInspectorGUI();
 
                 if (EditorGUI.EndChangeCheck())
                 {
@@ -457,12 +489,32 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
 
             if (string.IsNullOrEmpty(advancedProjectBuilderConfig.BuildPath))
             {
-                Debug.LogError($"Build path is empty.");
+                Debug.LogError($"{AdvancedProjectBuilderSettings.DebugName}: Build path is empty. Select a build folder first.");
+                return;
             }
 
             Debug.Log($"{AdvancedProjectBuilderSettings.DebugName}: Build process initiated for '{advancedProjectBuilderConfig.name}'.");
 
-            AdvancedProjectBuilder.Build(advancedProjectBuilderConfig);
+            // The builder itself never opens dialogs — that would block batch-mode runs and the
+            // Test Runner. It reports the outcome and this window, the only interactive caller,
+            // decides what the user sees. The Console alone is too easy to miss.
+            switch (AdvancedProjectBuilder.Build(advancedProjectBuilderConfig))
+            {
+                case AdvancedProjectBuilder.BuildOutcome.PlatformSwitched:
+                    EditorUtility.DisplayDialog(
+                        "Platform switched",
+                        $"The active build target was switched to {advancedProjectBuilderConfig.BuildTarget}.\n\n"
+                        + "Press Build again once Unity has finished reloading to start the build.",
+                        "OK");
+                    break;
+
+                case AdvancedProjectBuilder.BuildOutcome.Failed:
+                    EditorUtility.DisplayDialog(
+                        "Build failed",
+                        $"'{advancedProjectBuilderConfig.name}' did not build. See the Console for the reason.",
+                        "OK");
+                    break;
+            }
         }
     }
 }

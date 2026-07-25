@@ -13,11 +13,12 @@ MonoBehaviour:
   m_Name: BuildToolSettingsOrder
   m_EditorClassIdentifier: 
   orderedSettings:
-  - {fileID: 11400000, guid: a0605e5d10e064effba4d283c4ad93ce, type: 2}
   - {fileID: 11400000, guid: bd6c6b9098ffe438197b450f2c28e59b, type: 2}
   - {fileID: 11400000, guid: 387c1bd4c3298485c81b2eb1cd847f57, type: 2}
   - {fileID: 11400000, guid: 9dcb8d19943c648ea80b532beffde11a, type: 2}
-  - {fileID: 11400000, guid: 280cc586b51684ef588490d4823e474c, type: 2}
   - {fileID: 11400000, guid: d0b5364cb789d4210a729532ecad2c01, type: 2}
+  - {fileID: 11400000, guid: 64a576fbacd84c30863b3cd58af80222, type: 2}
+  - {fileID: 11400000, guid: a0605e5d10e064effba4d283c4ad93ce, type: 2}
+  - {fileID: 11400000, guid: 280cc586b51684ef588490d4823e474c, type: 2}
   - {fileID: 11400000, guid: d2cdc2927b57d4a30808ffcb5bc16ada, type: 2}
   Path: 

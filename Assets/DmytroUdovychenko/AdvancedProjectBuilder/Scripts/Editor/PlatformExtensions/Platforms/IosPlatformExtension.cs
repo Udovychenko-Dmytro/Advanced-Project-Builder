@@ -4,21 +4,29 @@ using UnityEditor.Build.Reporting;
 
 namespace DmytroUdovychenko.AdvancedProjectBuilderTool
 {
-    public class StandaloneOSXExtension : IPlatformSpecifics
+    public partial class AdvancedProjectBuilderConfig
+    {
+        public bool   EnableAutomaticSigning;
+        public string AppleDeveloperTeamID;
+        public bool   BuildCocoaPods;
+    }
+
+    public class IosExtension : IPlatformSpecifics, IArchivePathProvider
     {
         private SerializedProperty m_enableAutomaticSigning;
         private SerializedProperty m_appleDeveloperTeamID;
-        //TODO: add create xcode project option
+        private SerializedProperty m_buildCocoaPods;
 
         public void ReadPlatformSpecifics(SerializedObject serializedObject, Object target)
         {
             m_enableAutomaticSigning = serializedObject.FindProperty(nameof(AdvancedProjectBuilderConfig.EnableAutomaticSigning));
             m_appleDeveloperTeamID   = serializedObject.FindProperty(nameof(AdvancedProjectBuilderConfig.AppleDeveloperTeamID));
+            m_buildCocoaPods         = serializedObject.FindProperty(nameof(AdvancedProjectBuilderConfig.BuildCocoaPods));
         }
 
         public void DrawPlatformSpecifics(SerializedObject serializedObject, Object target)
         {
-            EditorGUILayout.LabelField("StandaloneOSX Settings", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("iOS Settings", EditorStyles.boldLabel);
 
             EditorGUILayout.PropertyField(m_enableAutomaticSigning, new GUIContent("Enable Automatic Signing"));
 
@@ -26,6 +34,8 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
             {
                 EditorGUILayout.PropertyField(m_appleDeveloperTeamID, new GUIContent("Apple Developer Team ID"));
             }
+
+            EditorGUILayout.PropertyField(m_buildCocoaPods, new GUIContent("Build CocoaPods (*.workspace)"));
         }
 
         public void SetPlatformSpecifics(AdvancedProjectBuilderConfig config)
@@ -42,7 +52,16 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
         }
         public void OnPostprocessBuild(BuildPlayerOptions buildPlayerOptions, BuildReport report, AdvancedProjectBuilderConfig config)
         {
-
+            if (config.BuildCocoaPods)
+            {
+                PodsPostBuild.OnPostprocessBuild(report);
+            }
+        }
+        
+        public string PrepareArchivePath(string originalPath, BuildReport report)
+        {
+            // For iOS, the original path is typically fine as it's usually an .app or .ipa file
+            return originalPath;
         }
     }
 }

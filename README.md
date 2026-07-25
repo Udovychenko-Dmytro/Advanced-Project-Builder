@@ -1,198 +1,240 @@
-[![license](https://img.shields.io/badge/license-MIT-red.svg)](LICENSE)
-[![version](https://img.shields.io/badge/package-download-brightgreen.svg)](AdvancedProjectBuilder.unitypackage)
-
 # Advanced Project Builder
 
-`version 1.2.0`
+<div align="center">
 
-## Overview
+### Automate Your Unity Build Pipeline
 
-**Advanced Project Builder** is a Unity tool designed to simplify and automate the build process for your projects directly from the editor (via a dedicated window) and through the command line, making it ideal for continuous integration and delivery (CI/CD) pipelines.
+Configuration-driven builds for the editor window and for CI
 
-You can create, manage, and save multiple build configurations tailored for different platforms, allowing streamlined local and remote builds.
+[![Unity](https://img.shields.io/badge/Unity-2022.3%2B-black?style=flat-square&logo=unity&logoColor=white)](#requirements)
+[![version](https://img.shields.io/badge/version-1.3.0-blue?style=flat-square&label=Version)](Assets/DmytroUdovychenko/AdvancedProjectBuilder/CHANGELOG.md)
+[![license](https://img.shields.io/badge/license-MIT-brightgreen?style=flat-square&label=License)](Assets/DmytroUdovychenko/AdvancedProjectBuilder/LICENSE.txt)
+![platform](https://img.shields.io/badge/Platform-Editor%20Only-blue?style=flat-square)
+
+[![download](https://img.shields.io/badge/download-Advanced_Project_Builder_1.3.0-2ea44f?style=for-the-badge&logo=unity&logoColor=white&labelColor=555555)](https://github.com/Udovychenko-Dmytro/Advanced-Project-Builder/releases/download/v1.3.0/AdvancedProjectBuilder-1.3.0.unitypackage)
+
+</div>
 
 ---
 
-## Features
+A Unity editor tool that automates the build process from a dedicated editor window and from
+the command line, so the same build configuration drives a local build and a CI job.
 
-- **Multiple Configuration Support:** Create, duplicate, and manage build configurations for various platforms.
-- **Editor Integration:** Easy access through a dedicated Unity Editor window.
-- **Command Line Integration:** Fully compatible with command-line builds, enhancing your CI/CD workflows.
-- **Cross-Platform Builds:** Supports Android, iOS, Windows, macOS, and other Unity-supported platforms.
-- **Flexible Overrides:** Easily override any configuration setting via command line parameters.
+Create as many build configurations as you need, store them as assets next to the project,
+and override any of them per invocation with command-line parameters.
+
+---
+
+## Requirements
+
+The tool requires Unity **2022.3 LTS or newer** and has no package dependencies beyond the
+editor itself. It is verified on Unity **2022.3.0f1** (the compatibility floor) and on Unity
+**2022.3.62f3**, which is also the editor this project is pinned to.
+
+Building for a platform still requires that platform's Unity module — plus the Android SDK
+for Android, and macOS with Xcode (and CocoaPods, if used) for iOS and macOS.
 
 ---
 
 ## Installation
 
-### 1. **Download the Tool**
+The current release is `version 1.3.0`.
 
-Clone the repository or download the latest release:
+**From a release**
+
+1. Download `AdvancedProjectBuilder-1.3.0.unitypackage` from the
+   [Releases page](https://github.com/Udovychenko-Dmytro/Advanced-Project-Builder/releases).
+2. Import it via `Assets > Import Package > Custom Package`.
+
+**From source**
 
 ```bash
 git clone https://github.com/Udovychenko-Dmytro/Advanced-Project-Builder.git
 ```
 
-OR
+Copy `Assets/DmytroUdovychenko/AdvancedProjectBuilder/` into your project. Take `Tests/`
+along only if you want to run the EditMode suite — it is excluded from the released package.
 
-1. Download the `AdvancedProjectBuilder.unitypackage` file.
-2. Import it into your Unity project via `Assets > Import Package > Custom Package`.
-3. Follow the setup instructions.
-
----
-
-## Usage
-
-To open Advanced Project Builder in Unity:
-
-- Navigate to `Tools > DmytroUdovychenko > AdvancedProjectBuilder`
-
-The window displays your build configurations and provides four main actions:
-
-- **Build** – Initiate the build process with the selected configuration.
-- **Open** – View and edit the selected configuration.
-- **Duplicate** – Copy an existing configuration.
-- **Delete** – Remove an existing configuration.
+Upgrading from 1.2 renames folders and classes; the migration notes are in the
+[package README](Assets/DmytroUdovychenko/AdvancedProjectBuilder/README.md#upgrading-from-12).
 
 ---
 
-## Configuration Settings
+## Editor usage
 
-**General Build Settings:**
+Open `Tools > DmytroUdovychenko > AdvancedProjectBuilder`. The window lists every
+configuration asset and offers four actions:
 
-- `BUILD_PATH` – Path for the build.
-- `BUILD_PLATFORM` – [BuildTarget](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/BuildTarget.html)
-- `BUILD_OPTION` – [BuildOptions](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/BuildOptions.html)
-- `BUILD_VERSION` – [Application.version](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Application-version.html)
-- `BUILD_VERSION_NUMBER` – Android ([bundleVersionCode](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/PlayerSettings.Android-bundleVersionCode.html)), iOS ([buildNumber](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/PlayerSettings.iOS-buildNumber.html))
-- `BUILD_PRODUCT_NAME` – [Application.productName](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Application-productName.html)
-- `BUNDLE_ID` – [Application.identifier](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Application-identifier.html)
-- `CREATE_ZIP` – "true" or "false"
+- **Build** – run the build with the selected configuration.
+- **Open** – edit the configuration in the inspector.
+- **Duplicate** – copy an existing configuration.
+- **Delete** – remove a configuration.
 
-**Unity Services ID Settings:**
-
-- `UNITY_SERVICE_ID_OVERRIDE` – "true" or "false"
-- `UNITY_SERVICE_PROJECT_ID` – Your Unity Project ID
-- `UNITY_SERVICE_ORGANIZATION_ID` – Your Unity Organization ID
-
-**Android Build Settings:**
-
-- `ANDROID_APP_BUNDLE` – [App Bundle](https://docs.unity3d.com/6000.0/Documentation/Manual/android-BuildProcess.html)
-- `ANDROID_SPLIT_BINARY` – [Split Application Binary](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/PlayerSettings.Android-splitApplicationBinary.html)
-- `ANDROID_USE_KEYSTORE` – "true" or "false"
-- `ANDROID_KEYSTORE_PATH`
-- `ANDROID_KEYSTORE_PASS`
-- `ANDROID_KEYALIAS_NAME`
-- `ANDROID_KEYALIAS_PASS` – [Keystore settings](https://docs.unity3d.com/6000.0/Documentation/Manual/class-PlayerSettingsAndroid.html#projectkeystore)
-
-**iOS Build Settings:**
-
-- `APPLE_DEVELOPER_TEAM_ID` – [Apple Developer Team ID](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/PlayerSettings.iOS-appleDeveloperTeamID.html)
-- `APPLE_BUILD_COCOA_PODS` –  [Cococa Pods Install](https://guides.cocoapods.org/using/using-cocoapods)
+When the configuration targets a platform other than the active one, the editor switches the
+build target, reports it, and asks you to press **Build** again: switching schedules a domain
+reload, so building in the same call would build against the previous target. Batch mode
+switches synchronously and continues without a second call.
 
 ---
 
-## Command Line Builds
+## Command-line builds
 
-Use the following example format for command line builds for the Windows machine:
+Entry point:
 
-```bash
-@echo off
-
-set UNITY_PATH=D:\Unity\2021.3.43f1\Editor\Unity.exe
-set PROJECT_PATH=D:\Dev\GIT\!My\advanced-project-builder
-set BUILD_METHOD=AdvancedProjectBuilderCommandLineRunner.Build
-set BUILD_PATH_NAME=D:\Dev\Builds
-set PRODUCT_NAME=AdvancedProjectBuilder
-set BUILD_FILE_NAME=Commandline-Android.apk
-
-%UNITY_PATH% ^
-  -batchmode ^
-  -quit ^
-  -projectPath "%PROJECT_PATH%" ^
-  -executeMethod "%BUILD_METHOD%" ^
-  -logFile "%BUILD_PATH_NAME%\\build.log" ^
-  -BUILD_CONFIGURATION_NAME="" ^
-  -BUILD_PATH="%BUILD_PATH_NAME%\\%BUILD_FILE_NAME%" ^
-  -BUILD_PLATFORM="Android" ^
-  -BUILD_OPTION="Development;CompressWithLz4HC" ^
-  -CREATE_ZIP="true" ^
-  -UNITY_SERVICE_ID_OVERRIDE="true" ^
-  -UNITY_SERVICE_PROJECT_ID="b6dd78fa-3c9f-4134-9b80-77b07dc4b0e2" ^
-  -UNITY_SERVICE_ORGANIZATION_ID="blabla-studio" ^
-  -BUILD_PRODUCT_NAME="%PRODUCT_NAME%" ^
-  -BUNDLE_ID="com.commandline.ios" ^
-  -BUILD_VERSION="333" ^
-  -BUILD_VERSION_NUMBER="444" ^
-  -ANDROID_APP_BUNDLE="false" ^
-  -ANDROID_SPLIT_BINARY="false" ^
-  -ANDROID_USE_KEYSTORE="true" ^
-  -ANDROID_KEYSTORE_PATH="Assets/DmytroUdovychenko/AdvancedProjectBuilder/Examples/key.keystore" ^
-  -ANDROID_KEYSTORE_PASS="12345678" ^
-  -ANDROID_KEYALIAS_NAME="Advanced Project Builder" ^
-  -ANDROID_KEYALIAS_PASS="qwerty" ^
-  -APPLE_DEVELOPER_TEAM_ID="TeamId" ^
-  -APPLE_BUILD_COCOA_PODS="true"
+```text
+DmytroUdovychenko.AdvancedProjectBuilderTool.AdvancedProjectBuilderCommandLine.Build
 ```
-
-
-Use the following example format for command line builds for the MacOs machine:
 
 ```bash
 #!/usr/bin/env bash
+UNITY_PATH="/Applications/Unity/Hub/Editor/2022.3.62f3/Unity.app/Contents/MacOS/Unity"
+PROJECT_PATH="${PROJECT_PATH:-$HOME/Projects/my-game}"
+BUILD_PATH_NAME="${BUILD_PATH_NAME:-$HOME/Builds}"
 
-UNITY_PATH="/Applications/Unity/Hub/Editor/2021.3.34f1/Unity.app/Contents/MacOS/Unity"
-PROJECT_PATH="/Users/dmytroudovychenko/Dev/My/advanced-project-builder"
-BUILD_METHOD="AdvancedProjectBuilderCommandLineRunner.Build"
-BUILD_PATH_NAME="/Users/dmytroudovychenko/Dev/Builds"
-PRODUCT_NAME="AdvancedProjectBuilder"
-BUILD_FILE_NAME="test.apk"
+# ANDROID_KEYSTORE_PASS and ANDROID_KEYALIAS_PASS come from the CI secret store.
 
 "$UNITY_PATH" \
   -batchmode \
   -quit \
   -projectPath "$PROJECT_PATH" \
-  -executeMethod "$BUILD_METHOD" \
+  -executeMethod "DmytroUdovychenko.AdvancedProjectBuilderTool.AdvancedProjectBuilderCommandLine.Build" \
   -logFile "$BUILD_PATH_NAME/build.log" \
-  \
   -BUILD_CONFIGURATION_NAME="Android_Release" \
-  -BUILD_PATH="$BUILD_PATH_NAME/$BUILD_FILE_NAME" \
+  -BUILD_PATH="$BUILD_PATH_NAME/game.apk" \
   -BUILD_PLATFORM="Android" \
   -BUILD_OPTION="Development;CompressWithLz4HC" \
+  -BUILD_DEFINES="DEBUG;ENABLE_LOGS" \
+  -BUNDLE_ID="com.example.game" \
+  -BUILD_VERSION="1.3.0" \
+  -BUILD_VERSION_NUMBER="42" \
   -CREATE_ZIP="true" \
-  \
-  -BUILD_PRODUCT_NAME="$PRODUCT_NAME" \
-  -BUNDLE_ID="com.commandline.Android" \
-  -BUILD_VERSION="111" \
-  -BUILD_VERSION_NUMBER="222" \
-  \
-  -ANDROID_APP_BUNDLE="false" \
-  -ANDROID_SPLIT_BINARY="false" \
   -ANDROID_USE_KEYSTORE="true" \
-  -ANDROID_KEYSTORE_PATH="Assets/DmytroUdovychenko/AdvancedProjectBuilder/Examples/key.keystore" \
-  -ANDROID_KEYSTORE_PASS="12345678" \
-  -ANDROID_KEYALIAS_NAME="Advanced Project Builder" \
-  -ANDROID_KEYALIAS_PASS="qwerty" \
-  \
-  -APPLE_DEVELOPER_TEAM_ID="true" \
-  -APPLE_BUILD_COCOA_PODS="true"
+  -ANDROID_KEYSTORE_PATH="$ANDROID_KEYSTORE_PATH" \
+  -ANDROID_KEYALIAS_NAME="Advanced Project Builder"
 ```
 
+Every parameter is optional and overrides the configuration asset. Omitting
+`-BUILD_CONFIGURATION_NAME` builds from a transient default configuration.
 
+**Failures exit non-zero.** A failed build, an empty build path, a missing named
+configuration, or a failed platform switch all fail the Unity process, so CI fails the job.
 
+**Present-but-invalid values fail the build** rather than being ignored: an unknown build
+target or build option, a non-boolean value for a `true`/`false` parameter, an incomplete
+keystore set, an incomplete `-UNITY_SERVICE_*` group, or a configuration name that matches
+two assets. A parameter you do not pass at all is simply skipped.
 
-Parameters can override configuration file settings or fully define builds directly from the command line.
+**Before touching anything**, a preflight pass validates the target module, enabled scenes,
+output path and extension, bundle IDs, build numbers, Unity Services overrides, and signing
+material, and reports every problem it finds at once.
+
+**Player and project settings are restored** after the build (versions, bundle id, cloud IDs,
+signing and export mode). The active build target is deliberately left switched.
+
+---
+
+## Parameters
+
+Full descriptions, notes, and links to the underlying Unity APIs are in the
+[package README](Assets/DmytroUdovychenko/AdvancedProjectBuilder/README.md#configuration-settings)
+and in the [PDF guide](Assets/DmytroUdovychenko/AdvancedProjectBuilder/Advanced%20Project%20Builder%20Tool.pdf).
+
+**General**
+
+| Parameter | Meaning |
+|---|---|
+| `BUILD_CONFIGURATION_NAME` | Configuration asset to load; empty means a transient default |
+| `BUILD_PATH` | Output path, including the file name and extension |
+| `BUILD_PLATFORM` | `Android`, `iOS`, `StandaloneOSX`, `StandaloneWindows`, `StandaloneWindows64`, `StandaloneLinux64` |
+| `BUILD_OPTION` | `BuildOptions` values separated by `;` |
+| `BUILD_DEFINES` | Build-only scripting defines separated by `;`; Player Settings are not modified |
+| `BUILD_VERSION` | Application version |
+| `BUILD_VERSION_NUMBER` | Store build number (Android `bundleVersionCode`, iOS/macOS build number) |
+| `BUILD_PRODUCT_NAME` | Product name |
+| `BUNDLE_ID` | Bundle identifier |
+| `CREATE_ZIP` | `true` / `false` — archive the build output |
+
+**Unity Services** — all three go together; passing only some of them fails the build.
+
+| Parameter | Meaning |
+|---|---|
+| `UNITY_SERVICE_ID_OVERRIDE` | `true` / `false` |
+| `UNITY_SERVICE_PROJECT_ID` | Unity project ID |
+| `UNITY_SERVICE_ORGANIZATION_ID` | Unity organization ID |
+
+**Android**
+
+| Parameter | Meaning |
+|---|---|
+| `ANDROID_APP_BUNDLE` | `true` for AAB, `false` for APK |
+| `ANDROID_SPLIT_BINARY` | Split application binary |
+| `ANDROID_USE_KEYSTORE` | `true` / `false` |
+| `ANDROID_KEYSTORE_PATH` | Keystore file |
+| `ANDROID_KEYSTORE_PASS` | Keystore password — prefer the environment variable |
+| `ANDROID_KEYALIAS_NAME` | Key alias |
+| `ANDROID_KEYALIAS_PASS` | Key alias password — prefer the environment variable |
+
+**iOS / macOS**
+
+| Parameter | Meaning |
+|---|---|
+| `APPLE_DEVELOPER_TEAM_ID` | Apple Developer Team ID |
+| `APPLE_BUILD_COCOA_PODS` | Run `pod install` on the generated Xcode project |
+
+### Signing secrets
+
+Passwords are never serialized into a configuration asset. Command-line builds read them from
+the explicit arguments first and then from the `ANDROID_KEYSTORE_PASS` and
+`ANDROID_KEYALIAS_PASS` environment variables; editor builds use machine-local EditorPrefs
+with the same environment fallback. Prefer the environment variables in CI so passwords never
+appear in process arguments. Only the two `*_PASS` values are masked in the log — the keystore
+path and alias name are printed, because a wrong path is the common CI failure and hiding it
+makes the log useless.
+
+No signing key ships with this repository or with the released package; provide your own.
+
+---
+
+## Repository layout
+
+```text
+Assets/DmytroUdovychenko/AdvancedProjectBuilder/
+├── Scripts/Editor/            # the tool (assembly AdvancedProjectBuilder.Editor)
+│   ├── PlatformExtensions/    # per-platform build steps
+│   └── Utils/                 # preflight, settings snapshot, archiving, shell runner
+├── Tests/Editor/              # EditMode tests (not part of the released package)
+├── Configs/                   # ready-made configuration presets
+├── Examples/                  # example CLI scripts and an empty scene
+├── Advanced Project Builder Tool.pdf
+├── README.md, CHANGELOG.md, LICENSE.txt
+```
+
+---
+
+## Tests
+
+The EditMode suite covers CLI parsing and strict validation, build-entry validation and
+preflight, the settings snapshot round-trip, archiving, and the shell-runner timeout guard.
+Run it from the Test Runner window, or headless:
+
+```bash
+"$UNITY_PATH" -batchmode -nographics -runTests -projectPath . -testPlatform EditMode -testResults results.xml
+```
+
+---
+
+## Documentation
+
+- [PDF guide](Assets/DmytroUdovychenko/AdvancedProjectBuilder/Advanced%20Project%20Builder%20Tool.pdf) — the illustrated walkthrough
+- [Package README](Assets/DmytroUdovychenko/AdvancedProjectBuilder/README.md) — full parameter reference and behavior notes
+- [CHANGELOG](Assets/DmytroUdovychenko/AdvancedProjectBuilder/CHANGELOG.md) — what changed per release
 
 ---
 
 ## License
 
-This project is licensed under the MIT License – see the [LICENSE](LICENSE) file for details.
+MIT — see [LICENSE.txt](Assets/DmytroUdovychenko/AdvancedProjectBuilder/LICENSE.txt).
 
 ## Contact
 
-For any questions, suggestions, or feedback, please contact:
-
 - **LinkedIn:** [https://www.linkedin.com/in/dmytro-udovychenko/](https://www.linkedin.com/in/dmytro-udovychenko/)
-
-

@@ -6,14 +6,43 @@
 // © 2025 Dmytro Udovychenko. All rights reserved.
 // ====================================================
 
+using System;
 using System.IO;
 using UnityEngine;
 using UnityEditor;
+using UnityEditor.Build;
 
 namespace DmytroUdovychenko.AdvancedProjectBuilderTool
 {
     public static class AdvancedProjectBuilderUtility
     {
+        /// <summary>
+        /// Converts a <see cref="BuildTargetGroup"/> to the <see cref="NamedBuildTarget"/> the
+        /// current PlayerSettings API expects.
+        ///
+        /// <para><see cref="NamedBuildTarget.FromBuildTargetGroup"/> throws for groups it does not
+        /// support (<see cref="BuildTargetGroup.Unknown"/>, obsolete platforms), so callers get a
+        /// <c>false</c> and a warning instead of an exception thrown out of a GUI callback or in
+        /// the middle of a build.</para>
+        /// </summary>
+        /// <returns>True when the group maps to a named build target.</returns>
+        public static bool TryGetNamedBuildTarget(BuildTargetGroup targetGroup, out NamedBuildTarget namedBuildTarget)
+        {
+            try
+            {
+                namedBuildTarget = NamedBuildTarget.FromBuildTargetGroup(targetGroup);
+                return true;
+            }
+            catch (ArgumentException e)
+            {
+                namedBuildTarget = default;
+                Debug.LogWarning(
+                    $"{AdvancedProjectBuilderSettings.DebugName} - Build target group '{targetGroup}' "
+                    + $"has no NamedBuildTarget: {e.Message}");
+                return false;
+            }
+        }
+
         /// <summary>
         /// Ensures that the specified folder path exists in the Unity project.
         /// Creates any missing folders in the path.

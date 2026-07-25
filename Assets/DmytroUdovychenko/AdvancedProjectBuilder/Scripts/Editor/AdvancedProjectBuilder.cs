@@ -10,6 +10,7 @@ using System;
 using System.IO;
 using System.Linq;
 using UnityEditor;
+using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
 using UnityEngine;
 
@@ -17,56 +18,132 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
 {
     public partial class AdvancedProjectBuilder
     {
+        /// <summary>
+        /// How a build attempt ended. <see cref="PlatformSwitched"/> is not a failure: the
+        /// active build target was changed and the interactive editor needs a domain reload
+        /// before the build can start, so the caller should ask the user to press Build again.
+        /// </summary>
+        public enum BuildOutcome
+        {
+            Succeeded,
+            Failed,
+            PlatformSwitched,
+        }
+
         private static IPlatformSpecifics platformBase = new BasePlatformExtension();
 
-        public static void Build(AdvancedProjectBuilderConfig buildBuilderConfig)
+        /// <summary>
+        /// Runs a build for the given configuration.
+        /// </summary>
+        /// <returns>
+        /// How the attempt ended. Command-line builds let a failure escape as an exception
+        /// instead, so the Unity process exits non-zero; only GUI builds see
+        /// <see cref="BuildOutcome.Failed"/> returned. Callers that ignore the result keep
+        /// compiling unchanged.
+        /// </returns>
+        public static BuildOutcome Build(AdvancedProjectBuilderConfig buildBuilderConfig)
         {
             if (buildBuilderConfig == null)
             {
                 LogError("Export settings are not specified or there are no assets to export.");
-                return;
+                return BuildOutcome.Failed;
             }
 
-            PrepareBuild(buildBuilderConfig);
+            try
+            {
+                return PrepareBuild(buildBuilderConfig);
+            }
+            catch (BuildFailedException) when (!buildBuilderConfig.IsCommandLineBuild)
+            {
+                // FailBuild already logged the actionable error. GUI builds stop cleanly
+                // without leaking an exception into the interactive editor; reporting the
+                // outcome lets the window surface it instead of only the Console.
+                return BuildOutcome.Failed;
+            }
         }
 
-        private static void PrepareBuild(AdvancedProjectBuilderConfig config)
+        private static BuildOutcome PrepareBuild(AdvancedProjectBuilderConfig config)
         {
-            EnsurePlatformIsCorrect(config);
-            SetPlatformBase(config);
-            SetPlatformSpecifics(config);
-
-            if (string.IsNullOrEmpty(config.BuildPath))
+            // Everything deterministic is validated before a potentially expensive platform
+            // switch or any PlayerSettings mutation.
+            var preflightErrors = BuildPreflightValidator.Validate(config);
+            if (preflightErrors.Count > 0)
             {
-                LogError("Build path is empty. Please specify a valid file path.");
-                return;
+                FailBuild(
+                    config,
+                    "Preflight validation failed:\n - "
+                    + string.Join("\n - ", preflightErrors));
+                return BuildOutcome.Failed;
             }
 
-            string buildPath;
-            if (config.IsCommandLineBuild == false)
+            if (!EnsurePlatformIsCorrect(config, out BuildOutcome platformOutcome))
             {
-                string version       = PlayerSettings.bundleVersion;
-                string buildNumber   = GetBuildNumber(config);
-                string folderPath    = $"{config.BuildPath}/{config.BuildTarget.ToString()}";
-                string fileExtension = GetFileExtension(config);
-                buildPath = $"{folderPath}/{PlayerSettings.productName}_v{version}({buildNumber})_{config.BuildConfigType}{fileExtension}";
-                LogMessage($"BuildPath: {buildPath}");
-            }
-            else
-            {
-                buildPath = config.BuildPath;
-                LogMessage($"BuildPath: {config.BuildPath}");
+                return platformOutcome;
             }
 
-            BuildPlayerOptions buildPlayerOptions = new BuildPlayerOptions
+            // Snapshot the global settings the build mutates (versions, bundle id,
+            // cloud ids, keystore, ...) and restore them afterwards, so a build does not
+            // permanently change the project. The active build target is not switched back.
+            ProjectSettingsSnapshot snapshot = ProjectSettingsSnapshot.Capture(config.BuildTarget);
+
+            try
             {
-                scenes  = GetScenes(),
-                target  = config.BuildTarget,
+                SetPlatformBase(config);
+                SetPlatformSpecifics(config);
+
+                string buildPath;
+                if (config.IsCommandLineBuild == false)
+                {
+                    string version       = PlayerSettings.bundleVersion;
+                    string buildNumber   = GetBuildNumber(config);
+                    string folderPath    = $"{config.BuildPath}/{config.BuildTarget.ToString()}";
+                    string fileExtension = GetFileExtension(config);
+                    // Windows and Linux have no store build number, so the parentheses are
+                    // dropped entirely rather than left empty ("Game_v1.0.0()_Dev").
+                    string buildNumberSegment = string.IsNullOrEmpty(buildNumber)
+                        ? string.Empty
+                        : $"({buildNumber})";
+                    buildPath = $"{folderPath}/{PlayerSettings.productName}_v{version}{buildNumberSegment}_{config.BuildConfigType}{fileExtension}";
+                    LogMessage($"BuildPath: {buildPath}");
+                }
+                else
+                {
+                    buildPath = config.BuildPath;
+                    LogMessage($"BuildPath: {config.BuildPath}");
+                }
+
+                BuildPlayerOptions buildPlayerOptions =
+                    CreateBuildPlayerOptions(config, buildPath);
+
+                StartBuild(buildPlayerOptions, config);
+                return BuildOutcome.Succeeded;
+            }
+            finally
+            {
+                snapshot.Restore();
+            }
+        }
+
+        internal static BuildPlayerOptions CreateBuildPlayerOptions(
+            AdvancedProjectBuilderConfig config, string buildPath)
+        {
+            // PlayerSettings define changes only take effect after a domain reload. Passing
+            // config symbols as build-only extras makes them effective in this build without
+            // mutating the project or triggering a recompile.
+            string[] extraDefines = (config.DefineSymbols ?? Array.Empty<string>())
+                .Where(symbol => !string.IsNullOrWhiteSpace(symbol))
+                .Select(symbol => symbol.Trim())
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+
+            return new BuildPlayerOptions
+            {
+                scenes = GetScenes(),
+                target = config.BuildTarget,
                 options = config.BuildOptions,
-                locationPathName = buildPath
+                locationPathName = buildPath,
+                extraScriptingDefines = extraDefines,
             };
-
-            StartBuild(buildPlayerOptions, config);
         }
 
         private static void StartBuild(BuildPlayerOptions buildPlayerOptions, AdvancedProjectBuilderConfig config)
@@ -80,20 +157,59 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
                 TriggerPostBuildProcess(buildPlayerOptions, report, config);
                 OpenBuildFolder(buildPlayerOptions.locationPathName);
             }
-            else if (summary.result == BuildResult.Failed)
+            else
             {
-                LogError("Build failed");
+                FailBuild(config, $"Build did not succeed: {summary.result} ({summary.totalErrors} errors).");
             }
         }
 
-        private static void EnsurePlatformIsCorrect(AdvancedProjectBuilderConfig settings)
+        /// <summary>
+        /// Makes the active build target match the configuration.
+        /// </summary>
+        /// <returns>True when the build may continue in this call.</returns>
+        private static bool EnsurePlatformIsCorrect(AdvancedProjectBuilderConfig settings, out BuildOutcome outcome)
         {
-            if (settings.BuildTarget != EditorUserBuildSettings.activeBuildTarget)
+            outcome = BuildOutcome.Succeeded;
+
+            if (settings.BuildTarget == EditorUserBuildSettings.activeBuildTarget)
             {
-                BuildTargetGroup group = BuildPipeline.GetBuildTargetGroup(settings.BuildTarget);
-                EditorUserBuildSettings.SwitchActiveBuildTarget(group, settings.BuildTarget);
-                LogMessage($"Switched platform to {settings.BuildTarget}.");
+                return true;
             }
+
+            BuildTargetGroup group = BuildPipeline.GetBuildTargetGroup(settings.BuildTarget);
+
+            if (!EditorUserBuildSettings.SwitchActiveBuildTarget(group, settings.BuildTarget))
+            {
+                FailBuild(settings, $"Failed to switch platform to {settings.BuildTarget}. Is the platform module installed?");
+                outcome = BuildOutcome.Failed;
+                return false;
+            }
+
+            LogMessage($"Switched platform to {settings.BuildTarget}.");
+
+            if (!settings.IsCommandLineBuild)
+            {
+                // In the interactive editor SwitchActiveBuildTarget schedules a script recompile
+                // and domain reload; calling BuildPlayer in the same stack frame would build
+                // against the previous target's state. Batch mode is synchronous, so only the
+                // GUI flow stops here and asks for a second click.
+                LogMessage("Platform switch needs a domain reload — press Build again to start the build.");
+                outcome = BuildOutcome.PlatformSwitched;
+                return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Logs a build error and aborts the current build flow. The public Build boundary
+        /// swallows this exception for GUI builds; command-line builds let it reach the CLI
+        /// entry point so the Unity process exits non-zero.
+        /// </summary>
+        internal static void FailBuild(AdvancedProjectBuilderConfig config, string message)
+        {
+            LogError(message);
+            throw new BuildFailedException(message);
         }
 
         private static void SetPlatformBase(AdvancedProjectBuilderConfig settings)
@@ -131,6 +247,11 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
 
         private static void OpenBuildFolder(string path)
         {
+            if (Application.isBatchMode || string.IsNullOrEmpty(path))
+            {
+                return;
+            }
+
             string folderPath = Path.GetDirectoryName(path);
             EditorUtility.RevealInFinder(folderPath);
         }
@@ -140,15 +261,11 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
             LogMessage("Triggering post-build process...");
             string path = report.summary.outputPath;
 
-            //TODO: move to platform specifics
-            if (   report.summary.platform == BuildTarget.StandaloneWindows
-                || report.summary.platform == BuildTarget.StandaloneWindows64)
+            // Allow platform-specific extensions to prepare the archive path
+            IPlatformSpecifics platformSpecifics = AdvancedProjectBuilderSettings.CreatePlatformSpecifics(report.summary.platform);
+            if (platformSpecifics is IArchivePathProvider archivePathProvider)
             {
-                DirectoryInfo directory = Directory.GetParent(path);
-                if (directory != null)
-                {
-                    path = directory.FullName;
-                }
+                path = archivePathProvider.PrepareArchivePath(path, report);
             }
 
             TriggerPostBuildProcessPlatformSpecifics(buildPlayerOptions, report, config);
@@ -173,7 +290,7 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
             }
             catch (Exception e)
             {
-                Console.WriteLine(e);
+                LogError($"Post-build processing failed: {e}");
                 throw;
             }
         }
@@ -191,7 +308,7 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
             return EditorBuildSettings.scenes.Where(scene => scene.enabled).Select(scene => scene.path).ToArray();
         }
 
-        private static string GetFileExtension(AdvancedProjectBuilderConfig settings)
+        internal static string GetFileExtension(AdvancedProjectBuilderConfig settings)
         {
             switch (settings.BuildTarget)
             {
@@ -199,11 +316,15 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
                     return EditorUserBuildSettings.buildAppBundle ? ".aab" : ".apk";
                 case BuildTarget.StandaloneWindows:
                 case BuildTarget.StandaloneWindows64:
-                    return $"/{Application.productName}.exe";
+                    return $"/{PlayerSettings.productName}.exe";
                 case BuildTarget.StandaloneOSX:
-                    return ".app";
+                    // With an Xcode project the output is a folder, not a .app bundle
+                    return settings.CreateXcodeProject ? "" : ".app";
                 case BuildTarget.StandaloneLinux64:
-                    return ".x86_64";
+                    // Like Windows, a Linux player has sibling data/library files. Put each
+                    // GUI build in its own directory so archiving the parent cannot capture
+                    // outputs from another build.
+                    return $"/{PlayerSettings.productName}.x86_64";
                 default:
                     LogWarning($"File extension not defined for platform {settings.BuildTarget}");
                     return "";

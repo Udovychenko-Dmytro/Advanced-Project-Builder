@@ -26,23 +26,16 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
 
             m_platformBase.ReadPlatformSpecifics(serializedObject, target);
 
-            BuildTarget buildTarget = AdvancedProjectBuilderSettings.GetBuildTargetFromSerializedProperty(m_buildTarget);
-
-            if (buildTarget != m_lastBuildTarget)
-            {
-                m_lastBuildTarget   = buildTarget;
-                m_platformSpecifics = AdvancedProjectBuilderSettings.CreatePlatformSpecifics(buildTarget);
-            }
-
-            if (m_platformSpecifics != null)
-            {
-                m_platformSpecifics.ReadPlatformSpecifics(serializedObject, target);
-            }
+            RefreshPlatformSpecifics();
         }
 
         public override void OnInspectorGUI()
         {
             serializedObject.Update();
+
+            // The Build Platform can change while the inspector is open; re-resolve the
+            // platform extension so its serialized properties are never stale or null.
+            RefreshPlatformSpecifics();
 
             EditorGUILayout.BeginVertical();
 
@@ -65,6 +58,24 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
             if (GUI.changed)
             {
                 EditorUtility.SetDirty(target);
+            }
+        }
+
+        private void RefreshPlatformSpecifics()
+        {
+            BuildTarget buildTarget = AdvancedProjectBuilderSettings.GetBuildTargetFromSerializedProperty(m_buildTarget);
+
+            if (buildTarget == m_lastBuildTarget)
+            {
+                return;
+            }
+
+            m_lastBuildTarget   = buildTarget;
+            m_platformSpecifics = AdvancedProjectBuilderSettings.CreatePlatformSpecifics(buildTarget);
+
+            if (m_platformSpecifics != null)
+            {
+                m_platformSpecifics.ReadPlatformSpecifics(serializedObject, target);
             }
         }
     }

@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 
-UNITY_PATH="/Applications/Unity/Hub/Editor/2021.3.45f2/Unity.app/Contents/MacOS/Unity"
-PROJECT_PATH="/Users/dmytroudovychenko/Dev/My/Tools/advanced-project-builder"
+UNITY_PATH="/Applications/Unity/Hub/Editor/2022.3.62f3/Unity.app/Contents/MacOS/Unity"
+PROJECT_PATH="${PROJECT_PATH:-$HOME/Projects/advanced-project-builder}"
 BUILD_METHOD="DmytroUdovychenko.AdvancedProjectBuilderTool.AdvancedProjectBuilderCommandLine.Build"
-BUILD_PATH_NAME="/Users/dmytroudovychenko/Dev/Builds"
+BUILD_PATH_NAME="${BUILD_PATH_NAME:-$HOME/Builds}"
 PRODUCT_NAME="AdvancedProjectBuilder"
 BUILD_FILE_NAME="test.apk"
+
+# Export ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASS and ANDROID_KEYALIAS_PASS
+# from your CI secret store/environment.
 
 "$UNITY_PATH" \
   -batchmode \
@@ -20,14 +23,12 @@ BUILD_FILE_NAME="test.apk"
   -BUILD_OPTION="Development;CompressWithLz4HC" \
   \
   -BUILD_PRODUCT_NAME="$PRODUCT_NAME" \
-  -BUNDLE_ID="com.commandline.Android" \
+  -BUNDLE_ID="com.example.game" \
   -BUILD_VERSION="111" \
   -BUILD_VERSION_NUMBER="222" \
   \
   -ANDROID_APP_BUNDLE="false" \
   -ANDROID_SPLIT_BINARY="false" \
   -ANDROID_USE_KEYSTORE="true" \
-  -ANDROID_KEYSTORE_PATH="Assets/DmytroUdovychenko/AdvancedProjectBuilder/Examples/key.keystore" \
-  -ANDROID_KEYSTORE_PASS="12345678" \
-  -ANDROID_KEYALIAS_NAME="Advanced Project Builder" \
-  -ANDROID_KEYALIAS_PASS="qwerty"
+  -ANDROID_KEYSTORE_PATH="$ANDROID_KEYSTORE_PATH" \
+  -ANDROID_KEYALIAS_NAME="Advanced Project Builder"

@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 
-UNITY_PATH="/Applications/Unity/Hub/Editor/2021.3.45f2/Unity.app/Contents/MacOS/Unity"
-PROJECT_PATH="/Users/dmytroudovychenko/Dev/My/Tools/advanced-project-builder"
+UNITY_PATH="/Applications/Unity/Hub/Editor/2022.3.62f3/Unity.app/Contents/MacOS/Unity"
+PROJECT_PATH="${PROJECT_PATH:-$HOME/Projects/advanced-project-builder}"
 BUILD_METHOD="DmytroUdovychenko.AdvancedProjectBuilderTool.AdvancedProjectBuilderCommandLine.Build"
-BUILD_PATH_NAME="/Users/dmytroudovychenko/Dev/Builds"
+BUILD_PATH_NAME="${BUILD_PATH_NAME:-$HOME/Builds}"
 PRODUCT_NAME="AdvancedProjectBuilder"
 BUILD_FILE_NAME="Commandline-ios"
+APPLE_TEAM_ID="${APPLE_TEAM_ID:?Set APPLE_TEAM_ID to your 10-character Apple Developer Team ID}"
 
 "$UNITY_PATH" \
   -batchmode \
@@ -19,22 +20,14 @@ BUILD_FILE_NAME="Commandline-ios"
   -BUILD_PLATFORM="iOS" \
   -BUILD_OPTION="Development;CompressWithLz4HC" \
   -UNITY_SERVICE_ID_OVERRIDE="true" \
-  -UNITY_SERVICE_PROJECT_ID="b6dd78fa-3c9f-4134-9b80-77b07dc4b0e2" \
-  -UNITY_SERVICE_ORGANIZATION_ID="blabla-studio" \
+  -UNITY_SERVICE_PROJECT_ID="00000000-0000-0000-0000-000000000000" \
+  -UNITY_SERVICE_ORGANIZATION_ID="example-studio" \
   -CREATE_ZIP="true" \
   \
   -BUILD_PRODUCT_NAME="$PRODUCT_NAME" \
-  -BUNDLE_ID="com.commandline.ios" \
+  -BUNDLE_ID="com.example.game" \
   -BUILD_VERSION="333" \
   -BUILD_VERSION_NUMBER="444" \
   \
-  -ANDROID_APP_BUNDLE="false" \
-  -ANDROID_SPLIT_BINARY="false" \
-  -ANDROID_USE_KEYSTORE="true" \
-  -ANDROID_KEYSTORE_PATH="Assets/DmytroUdovychenko/AdvancedProjectBuilder/Examples/key.keystore" \
-  -ANDROID_KEYSTORE_PASS="12345678" \
-  -ANDROID_KEYALIAS_NAME="Advanced Project Builder" \
-  -ANDROID_KEYALIAS_PASS="qwerty" \
-  \
-  -APPLE_DEVELOPER_TEAM_ID="TeamId" \
+  -APPLE_DEVELOPER_TEAM_ID="$APPLE_TEAM_ID" \
   -APPLE_BUILD_COCOA_PODS="true"

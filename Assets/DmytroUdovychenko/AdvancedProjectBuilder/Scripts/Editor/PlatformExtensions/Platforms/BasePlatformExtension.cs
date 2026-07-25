@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEditor;
+using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
 
 namespace DmytroUdovychenko.AdvancedProjectBuilderTool
@@ -32,7 +33,7 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
         public string BundleVersionNumber { get; set; }
     }
 
-    public class BasePlatformExtension : IPlatformSpecifics
+    public class BasePlatformExtension : IPlatformSpecifics, IArchivePathProvider
     {
         private SerializedProperty m_buildTarget;
         private SerializedProperty m_buildOptions;
@@ -87,7 +88,6 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
         public void SetPlatformSpecifics(AdvancedProjectBuilderConfig config)
         {
             SetProjectName(config);
-            SetDefineSymbols(config);
             SetUnityCloudId(config);
             SetBundleId(config);
             SetBuildVersion(config);
@@ -95,6 +95,12 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
         public void OnPostprocessBuild(BuildPlayerOptions buildPlayerOptions, BuildReport report, AdvancedProjectBuilderConfig config)
         {
 
+        }
+        
+        public string PrepareArchivePath(string originalPath, BuildReport report)
+        {
+            // For most platforms, the original path is appropriate for archiving
+            return originalPath;
         }
 
         private static void SetProjectName(AdvancedProjectBuilderConfig settings)
@@ -111,12 +117,6 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
             }
         }
 
-        private static void SetDefineSymbols(AdvancedProjectBuilderConfig settings)
-        {
-            BuildTargetGroup targetGroup = BuildPipeline.GetBuildTargetGroup(settings.BuildTarget);
-            DefineSymbolsEditor.SetDefineSymbols(targetGroup, settings.DefineSymbols);
-        }
-
         private static void SetUnityCloudId(AdvancedProjectBuilderConfig settings)
         {
             if (settings.OverrideUnityServiceId)
@@ -128,7 +128,14 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
 
                 projectIDProp.stringValue        = settings.UnityProjectId;
                 organizationProperty.stringValue = settings.UnityProjectOrganizationId;
-                productNameProperty.stringValue  = settings.UnityProjectName;
+
+                // The CLI only supplies project/organization IDs — don't wipe the
+                // cloud project name when the config has no explicit value for it.
+                if (!string.IsNullOrEmpty(settings.UnityProjectName))
+                {
+                    productNameProperty.stringValue = settings.UnityProjectName;
+                }
+
                 projectSettings.ApplyModifiedProperties();
                 AdvancedProjectBuilder.LogMessage($"Set UnityCloudId: '{settings.UnityProjectId}' / '{settings.UnityProjectOrganizationId}' / '{settings.UnityProjectName}'.");
             }
@@ -136,11 +143,27 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
 
         private static void SetBundleId(AdvancedProjectBuilderConfig settings)
         {
-            if (settings.OverrideBundleId)
+            if (!settings.OverrideBundleId)
             {
-                PlayerSettings.applicationIdentifier = settings.BundleId;
-                AdvancedProjectBuilder.LogMessage($"Set applicationIdentifier: {settings.BundleId}");
+                return;
             }
+
+            // Written against the config's OWN target, explicitly. The obsolete
+            // PlayerSettings.applicationIdentifier setter writes to whichever group happens to be
+            // active, while ProjectSettingsSnapshot captures and restores an explicit one; the two
+            // agreed only because the platform switch happens before Capture. Both sides are now
+            // explicit, so the pairing no longer depends on call order.
+            BuildTargetGroup targetGroup = BuildPipeline.GetBuildTargetGroup(settings.BuildTarget);
+
+            if (!AdvancedProjectBuilderUtility.TryGetNamedBuildTarget(targetGroup, out NamedBuildTarget namedBuildTarget))
+            {
+                AdvancedProjectBuilder.LogError(
+                    $"Cannot set the bundle ID for build target '{settings.BuildTarget}'.");
+                return;
+            }
+
+            PlayerSettings.SetApplicationIdentifier(namedBuildTarget, settings.BundleId);
+            AdvancedProjectBuilder.LogMessage($"Set applicationIdentifier for {namedBuildTarget.TargetName}: {settings.BundleId}");
         }
 
         private static void SetBuildVersion(AdvancedProjectBuilderConfig settings)
@@ -264,10 +287,28 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
             }
         }
 
+        /// <summary>
+        /// Returns the target group of the config being edited — NOT the group currently
+        /// selected in the Build Settings window, which may be a different platform.
+        /// </summary>
+        private BuildTargetGroup GetConfigTargetGroup()
+        {
+            BuildTarget buildTarget = AdvancedProjectBuilderSettings.GetBuildTargetFromSerializedProperty(m_buildTarget);
+            return BuildPipeline.GetBuildTargetGroup(buildTarget);
+        }
+
         private void ImportDefines(SerializedObject serializedObject, Object target)
         {
-            BuildTargetGroup targetGroup = EditorUserBuildSettings.selectedBuildTargetGroup;
-            string           defines     = PlayerSettings.GetScriptingDefineSymbolsForGroup(targetGroup);
+            BuildTargetGroup targetGroup = GetConfigTargetGroup();
+
+            if (!AdvancedProjectBuilderUtility.TryGetNamedBuildTarget(targetGroup, out NamedBuildTarget namedBuildTarget))
+            {
+                EditorUtility.DisplayDialog("Import Defines",
+                    $"Build target group '{targetGroup}' does not support define symbols.", "OK");
+                return;
+            }
+
+            string defines = PlayerSettings.GetScriptingDefineSymbols(namedBuildTarget);
 
             if (string.IsNullOrEmpty(defines))
             {
@@ -291,12 +332,13 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
 
             serializedObject.ApplyModifiedProperties();
             EditorUtility.SetDirty(target);
-            EditorUtility.DisplayDialog("Import Defines", "Define Symbols imported from Player Settings.", "OK"); // review: could include the count of imported/exported symbols.
+            EditorUtility.DisplayDialog("Import Defines",
+                $"Imported {defineArray.Length} define symbol(s) from Player Settings.", "OK");
         }
 
         private void ExportDefines()
         {
-            BuildTargetGroup targetGroup = EditorUserBuildSettings.selectedBuildTargetGroup;
+            BuildTargetGroup targetGroup = GetConfigTargetGroup();
 
             string[] defines = GetDefinesFromSerializedProperty(m_buildDefine);
             DefineSymbolsEditor.SetDefineSymbols(targetGroup, defines);

@@ -16,10 +16,8 @@ MonoBehaviour:
   SplitApplicationBinary: 0
   UseKeystore: 0
   AndroidKeystorePath: 
-  AndroidKeystorePass: 
   AndroidKeyaliasName: 
-  AndroidKeyaliasPass: 
-  BuildTarget: 5
+  BuildTarget: 19
   BuildOptions: 524288
   BuildConfigType: 3
   DefineSymbols:
@@ -32,7 +30,7 @@ MonoBehaviour:
   UnityProjectOrganizationId: 
   UnityProjectName: 
   OverrideBundleId: 0
-  BundleId: com.ios.release
+  BundleId: com.windows.release
   EnableAutomaticSigning: 0
   AppleDeveloperTeamID: 
   BuildCocoaPods: 0

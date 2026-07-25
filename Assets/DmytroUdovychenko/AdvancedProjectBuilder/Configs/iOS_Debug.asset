@@ -16,9 +16,7 @@ MonoBehaviour:
   SplitApplicationBinary: 0
   UseKeystore: 0
   AndroidKeystorePath: 
-  AndroidKeystorePass: 
   AndroidKeyaliasName: 
-  AndroidKeyaliasPass: 
   BuildTarget: 9
   BuildOptions: 524289
   BuildConfigType: 1

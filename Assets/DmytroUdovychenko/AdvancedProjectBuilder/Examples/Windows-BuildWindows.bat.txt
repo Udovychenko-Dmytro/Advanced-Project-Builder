@@ -1,9 +1,9 @@
 @echo off
 
-set UNITY_PATH=D:\Unity\2021.3.43f1\Editor\Unity.exe
-set PROJECT_PATH=D:\Dev\GIT\!My\advanced-project-builder
+set UNITY_PATH=D:\Unity\2022.3.62f3\Editor\Unity.exe
+set PROJECT_PATH=C:\Projects\advanced-project-builder
 set BUILD_METHOD=DmytroUdovychenko.AdvancedProjectBuilderTool.AdvancedProjectBuilderCommandLine.Build
-set BUILD_PATH_NAME=D:\Dev\Builds\StandaloneWindows
+set BUILD_PATH_NAME=C:\Builds\StandaloneWindows
 set PRODUCT_NAME=AdvancedProjectBuilder
 set BUILD_FILE_NAME=Commandline-Windows.exe
 
@@ -18,7 +18,7 @@ set BUILD_FILE_NAME=Commandline-Windows.exe
   -BUILD_PLATFORM="StandaloneWindows" ^
   -BUILD_OPTION="Development;CompressWithLz4HC" ^
   -BUILD_PRODUCT_NAME="%PRODUCT_NAME%" ^
-  -BUNDLE_ID="com.commandline.ios" ^
+  -BUNDLE_ID="com.example.game" ^
   -BUILD_VERSION="333" ^
   -BUILD_VERSION_NUMBER="444" ^
-  -CREATE_ZIP="true" ^
+  -CREATE_ZIP="true"

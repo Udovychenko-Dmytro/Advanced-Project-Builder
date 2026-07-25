@@ -30,7 +30,15 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
             }
 
             string directoryPath  = Path.GetDirectoryName(path) ?? Environment.CurrentDirectory;
-            string targetBaseName = isFile ? Path.GetFileName(path) : Path.GetFileNameWithoutExtension(path);
+            string trimmedPath    = path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            bool isAppBundle      = isDirectory
+                                    && string.Equals(Path.GetExtension(trimmedPath), ".app",
+                                                     StringComparison.OrdinalIgnoreCase);
+            string targetBaseName = isFile
+                ? Path.GetFileName(path)
+                : isAppBundle
+                    ? Path.GetFileNameWithoutExtension(trimmedPath)
+                    : Path.GetFileName(trimmedPath);
             string zipFileName    = $"{targetBaseName}{ArchiveExtension}";
             string zipPath        = Path.Combine(directoryPath, zipFileName);
 
@@ -63,16 +71,42 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
 
         private static void CreateZipFromDirectory(string directoryPath, string zipPath)
         {
+            string trimmedPath = directoryPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+            // Bundle-style directories (e.g. macOS *.app) must keep their root folder inside
+            // the archive — a zip with a bare Contents folder unpacks into a broken app.
+            bool keepParent = string.Equals(Path.GetExtension(trimmedPath), ".app", StringComparison.OrdinalIgnoreCase);
+
+            // System.IO.Compression drops Unix exec permissions and symlinks, so an .app
+            // archived with it will not launch after extraction — on macOS use `ditto`.
+            if (Application.platform == RuntimePlatform.OSXEditor)
+            {
+                CreateZipWithDitto(trimmedPath, zipPath, keepParent);
+                return;
+            }
+
             using ZipArchive zip = ZipFile.Open(zipPath, ZipArchiveMode.Create);
 
-            int baseLen = directoryPath.EndsWith(Path.DirectorySeparatorChar.ToString())
-                        ? directoryPath.Length
-                        : directoryPath.Length + 1;
+            string entryPrefix = keepParent ? Path.GetFileName(trimmedPath) + "/" : string.Empty;
+            int baseLen = trimmedPath.Length + 1;
 
-            foreach (string file in Directory.EnumerateFiles(directoryPath, "*", SearchOption.AllDirectories))
+            foreach (string file in Directory.EnumerateFiles(trimmedPath, "*", SearchOption.AllDirectories))
             {
-                string entryName = file.Substring(baseLen).Replace('\\', '/'); // Unix-style
+                string entryName = entryPrefix + file.Substring(baseLen).Replace('\\', '/'); // Unix-style
                 zip.CreateEntryFromFile(file, entryName, CompressionLevel.Optimal);
+            }
+        }
+
+        private static void CreateZipWithDitto(string directoryPath, string zipPath, bool keepParent)
+        {
+            string keepParentFlag  = keepParent ? "--keepParent " : string.Empty;
+            string command         = $"ditto -c -k --sequesterRsrc {keepParentFlag}" +
+                                     $"{ShellRunner.QuoteShellArgument(directoryPath)} {ShellRunner.QuoteShellArgument(zipPath)}";
+            string workingDirectory = Path.GetDirectoryName(directoryPath) ?? Environment.CurrentDirectory;
+
+            if (ShellRunner.Run(workingDirectory, command) != 0)
+            {
+                throw new Exception($"{ToolName} ditto failed to create archive: {zipPath}");
             }
         }
     }

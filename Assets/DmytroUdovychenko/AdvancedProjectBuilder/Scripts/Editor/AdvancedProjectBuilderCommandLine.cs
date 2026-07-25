@@ -8,17 +8,25 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
 namespace DmytroUdovychenko.AdvancedProjectBuilderTool
 {
+    /// <summary>
+    /// Command-line interface for the Advanced Project Builder Tool.
+    /// Handles parsing and processing of build configuration from command-line arguments.
+    /// </summary>
     public static class AdvancedProjectBuilderCommandLine
     {
+        #region Constants
+
         private const string ArgumentStartSign = "-";
         private const string ArgumentEqualSign = "=";
         private const string ArgumentSplitSign = ";";
 
+        // Build Configuration Parameters
         private const string BuildConfigName    = "BUILD_CONFIGURATION_NAME";
         private const string BuildPath          = "BUILD_PATH";
         private const string BuildPlatformParam = "BUILD_PLATFORM";
@@ -26,15 +34,18 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
         private const string BuildDefines       = "BUILD_DEFINES";
         private const string CreateZip          = "CREATE_ZIP";
 
+        // Version Parameters
         private const string BundleId            = "BUNDLE_ID";
         private const string BuildVersion        = "BUILD_VERSION";
-        private const string BundleVersionNumber = "BUNDLE_VERSION_NUMBER";
+        private const string BundleVersionNumber = "BUILD_VERSION_NUMBER";
         private const string ProductName         = "BUILD_PRODUCT_NAME";
 
+        // Unity Service Parameters
         private const string OverrideUnityServiceId     = "UNITY_SERVICE_ID_OVERRIDE";
         private const string UnityProjectId             = "UNITY_SERVICE_PROJECT_ID";
         private const string UnityProjectOrganizationId = "UNITY_SERVICE_ORGANIZATION_ID";
 
+        // Android Parameters
         private const string AndroidBuildAppBundle = "ANDROID_APP_BUNDLE";
         private const string AndroidSplitAppBinary = "ANDROID_SPLIT_BINARY";
         private const string AndroidUseKeystore    = "ANDROID_USE_KEYSTORE";
@@ -43,141 +54,271 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
         private const string AndroidKeyaliasName   = "ANDROID_KEYALIAS_NAME";
         private const string AndroidKeyaliasPass   = "ANDROID_KEYALIAS_PASS";
 
+        // Apple Parameters
         private const string AppleDeveloperTeamID = "APPLE_DEVELOPER_TEAM_ID";
         private const string AppleBuildCocoaPods  = "APPLE_BUILD_COCOA_PODS";
 
-        private static Dictionary<string, string> commandLineArguments = new Dictionary<string, string>();
+        #endregion
 
+        internal static IReadOnlyDictionary<string, string> _commandLineArguments;
+
+        /// <summary>
+        /// Main entry point for command-line build execution.
+        /// </summary>
         public static void Build()
         {
-            commandLineArguments      = GetCommandlineArguments();
-            string buildConfiguration = GetParamValue(BuildConfigName);
-
-            TryGetBuildConfigByName(buildConfiguration, out AdvancedProjectBuilderConfig buildConfig);
-
-            if (buildConfig == null)
+            try
             {
-                buildConfig = ScriptableObject.CreateInstance<AdvancedProjectBuilderConfig>();
-                buildConfig.name = "Custom";
-                AdvancedProjectBuilder.LogMessage($"Create New Build Config:`{buildConfiguration}`");
+                _commandLineArguments = GetCommandlineArguments();
+                string buildConfiguration = GetParamValue(BuildConfigName);
+
+                AdvancedProjectBuilderConfig buildConfig = GetOrCreateBuildConfig(buildConfiguration);
+
+                AdvancedProjectBuilder.LogMessage($"BuildConfig: {buildConfig.name}. Updating build configuration from command line arguments.");
+
+                UpdateBuildConfig(buildConfig);
+
+                AdvancedProjectBuilder.LogMessage("Starting build process...");
+                AdvancedProjectBuilder.Build(buildConfig);
             }
-            else
+            catch (Exception ex)
             {
-                AdvancedProjectBuilder.LogMessage($"Config `{buildConfiguration}` found");
+                AdvancedProjectBuilder.LogError($"Build failed with exception: {ex.Message}\n{ex.StackTrace}");
+                EditorApplication.Exit(1);
             }
-
-            AdvancedProjectBuilder.LogMessage($"BuildConfig: {buildConfig.name}. Updating build configuration from command line arguments.");
-
-            UpdateBuildConfig(buildConfig);
-
-            AdvancedProjectBuilder.LogMessage("BUILD");
-
-            AdvancedProjectBuilder.Build(buildConfig);
         }
 
-        private static bool TryGetBuildConfigByName(string targetConfigName, out AdvancedProjectBuilderConfig targetBuilderConfig)
-        {
-            List<AdvancedProjectBuilderConfig> configList = AdvancedProjectBuilderSettings.FindAllBuildToolSettings();
+        #region Configuration Management
 
-            foreach (AdvancedProjectBuilderConfig config in configList)
+        /// <summary>
+        /// Gets an existing build configuration by name, or creates a transient one when
+        /// no name was passed. A named config that cannot be found is a hard error:
+        /// silently building with default settings would let CI ship a wrong build as green.
+        /// </summary>
+        internal static AdvancedProjectBuilderConfig GetOrCreateBuildConfig(string buildConfiguration)
+        {
+            if (TryGetBuildConfigByName(buildConfiguration, out AdvancedProjectBuilderConfig buildConfig))
             {
-                if (config.name == targetConfigName)
-                {
-                    targetBuilderConfig = config;
-                    return true;
-                }
+                AdvancedProjectBuilder.LogMessage($"Config '{buildConfiguration}' found");
+                return buildConfig;
             }
 
+            if (!string.IsNullOrEmpty(buildConfiguration))
+            {
+                // TryGetBuildConfigByName has already listed the folder, so naming the available
+                // configurations costs no extra I/O and turns a dead-end CI failure into an
+                // actionable one (same shape as the "Available targets: ..." message).
+                List<AdvancedProjectBuilderConfig> available = AdvancedProjectBuilderSettings.FindAllBuildToolSettings();
+                string availableNames = available == null || available.Count == 0
+                    ? "(none)"
+                    : string.Join(", ", available.Select(config => config.name).OrderBy(name => name, StringComparer.Ordinal));
+
+                throw new Exception(
+                    $"Build config '{buildConfiguration}' was not found in '{AdvancedProjectBuilderSettings.GetConfigFolder()}'. "
+                    + $"Available configurations: {availableNames}");
+            }
+
+            buildConfig = ScriptableObject.CreateInstance<AdvancedProjectBuilderConfig>();
+            buildConfig.name = "Custom";
+            AdvancedProjectBuilder.LogMessage($"Created new build config: '{buildConfig.name}'");
+
+            return buildConfig;
+        }
+
+        /// <summary>
+        /// Attempts to find a build configuration by name. An ambiguous name is a hard error:
+        /// configs may live in sub-folders of Configs/, so two of them can share a name and
+        /// picking one arbitrarily would let CI build the wrong configuration silently.
+        /// </summary>
+        internal static bool TryGetBuildConfigByName(string targetConfigName, out AdvancedProjectBuilderConfig targetBuilderConfig)
+        {
             targetBuilderConfig = null;
-            return false;
+
+            if (string.IsNullOrEmpty(targetConfigName))
+            {
+                return false;
+            }
+
+            List<AdvancedProjectBuilderConfig> configList = AdvancedProjectBuilderSettings.FindAllBuildToolSettings();
+            List<AdvancedProjectBuilderConfig> matches = configList == null
+                ? new List<AdvancedProjectBuilderConfig>()
+                : configList.Where(config => config.name == targetConfigName).ToList();
+
+            if (matches.Count > 1)
+            {
+                string paths = string.Join("\n - ", matches
+                    .Select(AssetDatabase.GetAssetPath)
+                    .OrderBy(path => path, StringComparer.Ordinal));
+
+                throw new Exception(
+                    $"Build config name '{targetConfigName}' is ambiguous — {matches.Count} configurations share it:\n - "
+                    + paths
+                    + "\nRename them so the name is unique.");
+            }
+
+            targetBuilderConfig = matches.FirstOrDefault();
+
+            return targetBuilderConfig != null;
         }
 
-        private static Dictionary<string, string>  GetCommandlineArguments()
-        {
-            string[] commandLineRawArguments = Environment.GetCommandLineArgs();
+        #endregion
 
-            Dictionary<string, string> arguments = new Dictionary<string, string>();
+        #region Command-Line Parsing
+
+        /// <summary>
+        /// Parses command-line arguments into a dictionary.
+        /// </summary>
+        private static IReadOnlyDictionary<string, string> GetCommandlineArguments()
+        {
+            string[]                   commandLineRawArguments = Environment.GetCommandLineArgs();
+            Dictionary<string, string> arguments               = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (string argument in commandLineRawArguments)
             {
-                if (argument.StartsWith(ArgumentStartSign) && argument.Contains(ArgumentEqualSign))
+                if (!IsValidArgument(argument))
                 {
-                    //remove "-"
-                    string noDashArgument = argument.Substring(1);
-
-                    // Split by "="
-                    string[] keyValuePair = noDashArgument.Split(ArgumentEqualSign);
-
-                    if (keyValuePair.Length == 2)
-                    {
-                        string key   = keyValuePair[0];
-                        string value = keyValuePair[1];
-
-                        if (!string.IsNullOrEmpty(key) && !string.IsNullOrEmpty(value))
-                        {
-                            arguments[key] = value;
-
-                            if (key.Contains("PASS"))
-                            {
-                                AdvancedProjectBuilder.LogMessage($"CommandLine Argument Found:{key}=***");
-                            }
-                            else
-                            {
-                                AdvancedProjectBuilder.LogMessage($"CommandLine Argument Found:{key}={value}");
-                            }
-                        }
-                    }
+                    continue;
                 }
+
+                (string key, string value) = ParseArgument(argument);
+
+                if (string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(value))
+                {
+                    continue;
+                }
+
+                arguments[key] = value;
+                LogArgument(key, value);
             }
 
             return arguments;
         }
 
-        private static string GetParamValue(string argumentName)
+        /// <summary>
+        /// Checks if an argument has valid format.
+        /// </summary>
+        internal static bool IsValidArgument(string argument)
         {
-            commandLineArguments.TryGetValue(argumentName, out string argumentValue);
-            return argumentValue;
+            return argument.StartsWith(ArgumentStartSign) && argument.Contains(ArgumentEqualSign);
         }
 
-        private static void UpdateBuildConfig(AdvancedProjectBuilderConfig buildBuilderConfig)
+        /// <summary>
+        /// Parses a single argument into key-value pair.
+        /// </summary>
+        internal static (string key, string value) ParseArgument(string argument)
         {
-            buildBuilderConfig.BuildPath = GetParamValue(BuildPath);
-            buildBuilderConfig.IsCommandLineBuild = true;
-            AdvancedProjectBuilder.LogMessage($"BuildPath: '{buildBuilderConfig.BuildPath}'");
+            string noDashArgument = argument.Substring(ArgumentStartSign.Length);
+            int separatorIndex = noDashArgument.IndexOf(ArgumentEqualSign, StringComparison.Ordinal);
 
-            SetBuildTarget(buildBuilderConfig);
-            SetBuildOptions(buildBuilderConfig);
-            SetDefines(buildBuilderConfig);
-            SetCreateZip(buildBuilderConfig);
-            SetProductName(buildBuilderConfig);
-            SetBundleId(buildBuilderConfig);
-            SetBuildVersion(buildBuilderConfig);
-            SetUnityServiceId(buildBuilderConfig);
-
-            UpdateAndroidBuildConfig(buildBuilderConfig);
-            UpdateIosBuildConfig(buildBuilderConfig);
-        }
-
-        private static void SetBuildTarget(AdvancedProjectBuilderConfig buildBuilderConfig)
-        {
-            string buildTargetRaw = GetParamValue(BuildPlatformParam);
-            AdvancedProjectBuilder.LogMessage($"BuildPlatform: '{buildTargetRaw}'");
-
-            if (!string.IsNullOrEmpty(buildTargetRaw))
+            if (separatorIndex == -1)
             {
-                if (Enum.TryParse<BuildTarget>(buildTargetRaw, true, out BuildTarget parsedTarget))
-                {
-                    AdvancedProjectBuilder.LogMessage($"BuildPlatform SET successfully: '{parsedTarget}'");
-                    buildBuilderConfig.BuildTarget = parsedTarget;
-                }
-                else
-                {
-                    AdvancedProjectBuilder.LogMessage($"Invalid BuildTarget: '{buildTargetRaw}'");
-                }
+                return (null, null);
+            }
+
+            string key = noDashArgument.Substring(0, separatorIndex);
+            string value = noDashArgument.Substring(separatorIndex + ArgumentEqualSign.Length);
+
+            return (key, value);
+        }
+
+        /// <summary>
+        /// Logs an argument, masking sensitive data.
+        /// </summary>
+        private static void LogArgument(string key, string value)
+        {
+            string displayValue = IsSensitiveParameter(key) ? "***" : value;
+            AdvancedProjectBuilder.LogMessage($"CommandLine Argument: {key}={displayValue}");
+        }
+
+        /// <summary>
+        /// Checks if a parameter contains sensitive data.
+        ///
+        /// Only passwords are masked. "KEY" used to be masked as well, which hid
+        /// ANDROID_KEYSTORE_PATH, ANDROID_KEYALIAS_NAME and ANDROID_USE_KEYSTORE — none of them
+        /// secret, and a wrong keystore path is one of the most common CI build failures. Hiding
+        /// it made those logs unusable for diagnosis.
+        /// </summary>
+        internal static bool IsSensitiveParameter(string key)
+        {
+            return key.Contains("PASS", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// Gets a parameter value from command-line arguments.
+        /// </summary>
+        internal static string GetParamValue(string argumentName)
+        {
+            return _commandLineArguments.TryGetValue(argumentName, out var value) ? value : null;
+        }
+
+        #endregion
+
+        #region Build Configuration Update
+
+        /// <summary>
+        /// Updates build configuration with command-line parameters.
+        /// </summary>
+        private static void UpdateBuildConfig(AdvancedProjectBuilderConfig buildConfig)
+        {
+            buildConfig.IsCommandLineBuild = true;
+
+            // Core build settings
+            SetBuildPath(buildConfig);
+            SetBuildTarget(buildConfig);
+            SetBuildOptions(buildConfig);
+            SetDefines(buildConfig);
+            SetCreateZip(buildConfig);
+
+            // Project settings
+            SetProductName(buildConfig);
+            SetBundleId(buildConfig);
+            SetBuildVersion(buildConfig);
+            SetUnityServiceId(buildConfig);
+
+            // Platform-specific settings
+            UpdateAndroidBuildConfig(buildConfig);
+            UpdateIosBuildConfig(buildConfig);
+        }
+
+        internal static void SetBuildPath(AdvancedProjectBuilderConfig buildConfig)
+        {
+            string buildPath = GetParamValue(BuildPath);
+
+            if (!string.IsNullOrEmpty(buildPath))
+            {
+                buildConfig.BuildPath = buildPath;
+                AdvancedProjectBuilder.LogMessage($"BuildPath: '{buildPath}'");
             }
         }
 
-        private static void SetDefines(AdvancedProjectBuilderConfig buildBuilderConfig)
+        internal static void SetBuildTarget(AdvancedProjectBuilderConfig buildConfig)
+        {
+            string buildTargetRaw = GetParamValue(BuildPlatformParam);
+
+            if (string.IsNullOrEmpty(buildTargetRaw))
+            {
+                return;
+            }
+
+            AdvancedProjectBuilder.LogMessage($"BuildPlatform: '{buildTargetRaw}'");
+
+            // Enum.IsDefined rejects out-of-range numeric strings (e.g. "999") that
+            // Enum.TryParse would otherwise accept as a bogus target.
+            if (Enum.TryParse<BuildTarget>(buildTargetRaw, true, out BuildTarget parsedTarget)
+                && Enum.IsDefined(typeof(BuildTarget), parsedTarget))
+            {
+                buildConfig.BuildTarget = parsedTarget;
+                AdvancedProjectBuilder.LogMessage($"BuildPlatform SET successfully: '{parsedTarget}'");
+            }
+            else
+            {
+                // An explicitly passed but invalid platform must fail the CLI build — otherwise
+                // a typo (e.g. "Andriod") silently builds the config's platform and CI goes green.
+                throw new Exception($"Invalid BuildTarget: '{buildTargetRaw}'. Available targets: {string.Join(", ", Enum.GetNames(typeof(BuildTarget)))}");
+            }
+        }
+
+        internal static void SetDefines(AdvancedProjectBuilderConfig buildConfig)
         {
             string buildDefinesRaw = GetParamValue(BuildDefines);
 
@@ -188,105 +329,122 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
 
             string[] definesList = SplitParameter(buildDefinesRaw);
 
-            BuildTargetGroup targetGroup = BuildPipeline.GetBuildTargetGroup(buildBuilderConfig.BuildTarget);
-            DefineSymbolsEditor.SetDefineSymbols(targetGroup, definesList);
-            AdvancedProjectBuilder.LogMessage($"Define: '{GetOnStringList(definesList)}'");
+            // Assign to the config so PrepareBuild passes them to this player's
+            // BuildPlayerOptions.extraScriptingDefines without mutating Player Settings.
+            buildConfig.DefineSymbols = definesList;
+            AdvancedProjectBuilder.LogMessage($"Defines: '{string.Join(ArgumentSplitSign, definesList)}'");
         }
 
-        private static void SetCreateZip(AdvancedProjectBuilderConfig buildBuilderConfig)
+        private static void SetCreateZip(AdvancedProjectBuilderConfig buildConfig)
         {
-            string createZipRaw = GetParamValue(CreateZip);
-
-            if (string.IsNullOrEmpty(createZipRaw))
+            if (TryGetBoolParam(CreateZip, out var createZip))
             {
-                return;
-            }
-
-            if (bool.TryParse(createZipRaw, out bool result))
-            {
-                buildBuilderConfig.CreateZip = result;
-                AdvancedProjectBuilder.LogMessage($"CreateZip: '{result}'");
-            }
-            else
-            {
-                AdvancedProjectBuilder.LogError($"CreateZip param is wrong: '{createZipRaw}'");
+                buildConfig.CreateZip = createZip;
+                AdvancedProjectBuilder.LogMessage($"CreateZip: '{createZip}'");
             }
         }
 
-        private static void SetProductName(AdvancedProjectBuilderConfig buildBuilderConfig)
+        internal static void SetProductName(AdvancedProjectBuilderConfig buildConfig)
         {
             string productName = GetParamValue(ProductName);
 
-            if (!string.IsNullOrEmpty(productName))
+            if (string.IsNullOrEmpty(productName))
             {
-                buildBuilderConfig.OverrideProductName = true;
-                buildBuilderConfig.ProductName = productName;
-
-                AdvancedProjectBuilder.LogMessage($"Product Name: '{productName}'");
+                return;
             }
+
+            buildConfig.OverrideProductName = true;
+            buildConfig.ProductName = productName;
+            AdvancedProjectBuilder.LogMessage($"Product Name: '{productName}'");
         }
 
-        private static void SetBundleId(AdvancedProjectBuilderConfig buildBuilderConfig)
+        internal static void SetBundleId(AdvancedProjectBuilderConfig buildConfig)
         {
             string bundleId = GetParamValue(BundleId);
 
-            if (!string.IsNullOrEmpty(bundleId))
+            if (string.IsNullOrEmpty(bundleId))
             {
-                buildBuilderConfig.OverrideBundleId = true;
-                buildBuilderConfig.BundleId         = bundleId;
-
-                AdvancedProjectBuilder.LogMessage($"Bundle ID: '{bundleId}'");
+                return;
             }
+
+            buildConfig.OverrideBundleId = true;
+            buildConfig.BundleId = bundleId;
+            AdvancedProjectBuilder.LogMessage($"Bundle ID: '{bundleId}'");
         }
 
-        private static void SetBuildVersion(AdvancedProjectBuilderConfig buildBuilderConfig)
+        private static void SetBuildVersion(AdvancedProjectBuilderConfig buildConfig)
         {
-            string buildVersion        = GetParamValue(BuildVersion);
+            string buildVersion = GetParamValue(BuildVersion);
             string bundleVersionNumber = GetParamValue(BundleVersionNumber);
 
-            if (string.IsNullOrEmpty(buildVersion))
+            if (!string.IsNullOrEmpty(buildVersion))
             {
-                return;
+                buildConfig.BuildVersion = buildVersion;
+                AdvancedProjectBuilder.LogMessage($"BuildVersion: '{buildVersion}'");
             }
 
-            buildBuilderConfig.BuildVersion = buildVersion;
-            AdvancedProjectBuilder.LogMessage($"BuildVersion: '{buildVersion}'");
-
-            if (string.IsNullOrEmpty(bundleVersionNumber))
+            if (!string.IsNullOrEmpty(bundleVersionNumber))
             {
-                return;
+                buildConfig.BundleVersionNumber = bundleVersionNumber;
+                AdvancedProjectBuilder.LogMessage($"BundleVersionNumber: '{bundleVersionNumber}'");
             }
-
-            buildBuilderConfig.BundleVersionNumber = bundleVersionNumber;
-            AdvancedProjectBuilder.LogMessage($"BundleVersionNumber: '{bundleVersionNumber}'");
         }
 
-        private static void SetUnityServiceId(AdvancedProjectBuilderConfig buildBuilderConfig)
+        internal static void SetUnityServiceId(AdvancedProjectBuilderConfig buildConfig)
         {
-            string overrideUnityServiceIdRaw = GetParamValue(OverrideUnityServiceId);
+            // Parse the flag FIRST: TryGetBoolParam throws on a present-but-invalid value, and
+            // strict CLI validation must not depend on whether the other two parameters happen
+            // to be set. Checking the IDs first would silently swallow a typo'd flag.
+            bool hasOverrideFlag = TryGetBoolParam(OverrideUnityServiceId, out var overrideUnityService);
+
             string unityProjectId = GetParamValue(UnityProjectId);
             string unityProjectOrganizationId = GetParamValue(UnityProjectOrganizationId);
 
-            if (   string.IsNullOrEmpty(overrideUnityServiceIdRaw)
-                || string.IsNullOrEmpty(unityProjectId)
-                || string.IsNullOrEmpty(unityProjectOrganizationId))
+            bool hasProjectId      = !string.IsNullOrEmpty(unityProjectId);
+            bool hasOrganizationId = !string.IsNullOrEmpty(unityProjectOrganizationId);
+
+            // An explicit "false" disables the override; the IDs are then irrelevant and passing
+            // them is not an error. This is documented behaviour, so it stays.
+            if (hasOverrideFlag && !overrideUnityService)
+            {
+                if (hasProjectId || hasOrganizationId)
+                {
+                    AdvancedProjectBuilder.LogWarning(
+                        $"Unity Services IDs are ignored because '{OverrideUnityServiceId}' is false.");
+                }
+
+                return;
+            }
+
+            // Nothing at all was passed — the override is simply not requested.
+            if (!hasOverrideFlag && !hasProjectId && !hasOrganizationId)
             {
                 return;
             }
 
-            if (!bool.TryParse(overrideUnityServiceIdRaw, out bool overrideUnityService))
+            // Part of the set was passed: silently skipping here would hide a mistyped CI
+            // variable name and ship a build pointing at the wrong Unity project.
+            if (!hasOverrideFlag || !hasProjectId || !hasOrganizationId)
             {
-                AdvancedProjectBuilder.LogError($" Override Unity Service Id is wrong: '{overrideUnityServiceIdRaw}'");
+                List<string> missing = new List<string>();
+                if (!hasOverrideFlag) { missing.Add(OverrideUnityServiceId); }
+                if (!hasProjectId) { missing.Add(UnityProjectId); }
+                if (!hasOrganizationId) { missing.Add(UnityProjectOrganizationId); }
+
+                throw new Exception(
+                    $"Incomplete Unity Services override: missing {string.Join(", ", missing)}. "
+                    + $"Pass all of {OverrideUnityServiceId}, {UnityProjectId} and {UnityProjectOrganizationId}, "
+                    + $"or none of them (or set {OverrideUnityServiceId}=false to disable the override).");
             }
 
-            buildBuilderConfig.OverrideUnityServiceId     = overrideUnityService;
-            buildBuilderConfig.UnityProjectId             = unityProjectId;
-            buildBuilderConfig.UnityProjectOrganizationId = unityProjectOrganizationId;
+            buildConfig.OverrideUnityServiceId = overrideUnityService;
+            buildConfig.UnityProjectId = unityProjectId;
+            buildConfig.UnityProjectOrganizationId = unityProjectOrganizationId;
 
-            AdvancedProjectBuilder.LogMessage($"Unity Service Id: enable-{overrideUnityService}, '{unityProjectId}' / '{unityProjectOrganizationId}'");
+            AdvancedProjectBuilder.LogMessage($"Unity Service Id: enabled={overrideUnityService}, ProjectId='{unityProjectId}', OrgId='{unityProjectOrganizationId}'");
         }
 
-        private static void SetBuildOptions(AdvancedProjectBuilderConfig buildBuilderConfig)
+        internal static void SetBuildOptions(AdvancedProjectBuilderConfig buildConfig)
         {
             string buildOptionsRaw = GetParamValue(BuildOptionsParam);
 
@@ -296,63 +454,61 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
             }
 
             string[] optionsParts = SplitParameter(buildOptionsRaw);
-
             BuildOptions finalOptions = BuildOptions.None;
 
-            foreach (string part in optionsParts)
+            foreach (var part in optionsParts)
             {
-                string trimmed = part.Trim();
+                var trimmed = part.Trim();
 
-                if (Enum.TryParse<BuildOptions>(trimmed, true, out BuildOptions parsedOption))
+                if (Enum.TryParse<BuildOptions>(trimmed, true, out BuildOptions parsedOption)
+                    && Enum.IsDefined(typeof(BuildOptions), parsedOption))
                 {
                     finalOptions |= parsedOption;
                 }
                 else
                 {
-                    Debug.LogWarning($"Unknown build option: '{trimmed}'");
+                    // A typo'd option must fail the CLI build rather than being silently dropped.
+                    throw new Exception($"Unknown build option: '{trimmed}'. Available options: {string.Join(", ", Enum.GetNames(typeof(BuildOptions)))}");
                 }
             }
 
-            buildBuilderConfig.BuildOptions = finalOptions;
-
-            Debug.Log($"Final BuildOptions: '{finalOptions}'");
+            buildConfig.BuildOptions = finalOptions;
+            AdvancedProjectBuilder.LogMessage($"BuildOptions: '{finalOptions}'");
         }
 
-        private static void UpdateAndroidBuildConfig(AdvancedProjectBuilderConfig buildBuilderConfig)
-        {
-            string useAppBundleRaw = GetParamValue(AndroidBuildAppBundle);
+        #endregion
 
-            if (bool.TryParse(useAppBundleRaw, out bool useAppBundle))
+        #region Platform-Specific Configuration
+
+        /// <summary>
+        /// Updates Android-specific build configuration.
+        /// </summary>
+        private static void UpdateAndroidBuildConfig(AdvancedProjectBuilderConfig buildConfig)
+        {
+            if (TryGetBoolParam(AndroidBuildAppBundle, out var useAppBundle))
             {
-                buildBuilderConfig.UseAppBundle = useAppBundle;
+                buildConfig.UseAppBundle = useAppBundle;
                 AdvancedProjectBuilder.LogMessage($"UseAppBundle: '{useAppBundle}'");
             }
-            else
-            {
-                AdvancedProjectBuilder.LogError($"Wrong UseAppBundle: '{useAppBundleRaw}'");
-            }
 
-            string splitBinaryRaw = GetParamValue(AndroidSplitAppBinary);
-
-            if (bool.TryParse(splitBinaryRaw, out bool splitBinary))
+            if (TryGetBoolParam(AndroidSplitAppBinary, out var splitBinary))
             {
-                buildBuilderConfig.SplitApplicationBinary = splitBinary;
+                buildConfig.SplitApplicationBinary = splitBinary;
                 AdvancedProjectBuilder.LogMessage($"SplitApplicationBinary: '{splitBinary}'");
             }
-            else
-            {
-                AdvancedProjectBuilder.LogError($"Wrong SplitApplicationBinary: '{splitBinaryRaw}'");
-            }
 
-            string useKeystoreRaw      = GetParamValue(AndroidUseKeystore);
-            string androidKeystorePath = GetParamValue(AndroidKeystorePath);
-            string androidKeystorePass = GetParamValue(AndroidKeystorePass);
-            string androidKeyaliasName = GetParamValue(AndroidKeyaliasName);
-            string androidKeyaliasPass = GetParamValue(AndroidKeyaliasPass);
+            ConfigureAndroidKeystore(buildConfig);
+        }
 
-            if (bool.TryParse(useKeystoreRaw, out bool useKeystore))
+        /// <summary>
+        /// Configures Android keystore settings.
+        /// </summary>
+        internal static void ConfigureAndroidKeystore(AdvancedProjectBuilderConfig buildConfig)
+        {
+            bool hasUseKeystoreOverride = TryGetBoolParam(AndroidUseKeystore, out var useKeystore);
+            if (hasUseKeystoreOverride)
             {
-                buildBuilderConfig.UseKeystore = useKeystore;
+                buildConfig.UseKeystore = useKeystore;
                 AdvancedProjectBuilder.LogMessage($"UseKeystore: '{useKeystore}'");
 
                 if (!useKeystore)
@@ -360,63 +516,92 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
                     return;
                 }
             }
-            else
-            {
-                AdvancedProjectBuilder.LogError($"Wrong UseKeystore: '{splitBinaryRaw}'");
-                return;
-            }
 
-            if (   !string.IsNullOrEmpty(androidKeystorePath)
-                || !string.IsNullOrEmpty(androidKeystorePass)
-                || !string.IsNullOrEmpty(androidKeyaliasName)
-                || !string.IsNullOrEmpty(androidKeyaliasPass))
+            string keystorePath = GetParamValue(AndroidKeystorePath);
+            string keystorePass = GetParamValue(AndroidKeystorePass);
+            string keyaliasName = GetParamValue(AndroidKeyaliasName);
+            string keyaliasPass = GetParamValue(AndroidKeyaliasPass);
+
+            // Each value is applied individually: passwords may come from the
+            // ANDROID_KEYSTORE_PASS / ANDROID_KEYALIAS_PASS environment variables instead
+            // (resolved at build time), so requiring all four CLI arguments together is wrong.
+            if (!string.IsNullOrEmpty(keystorePath)) { buildConfig.AndroidKeystorePath = keystorePath; }
+            if (!string.IsNullOrEmpty(keystorePass)) { buildConfig.AndroidKeystorePass = keystorePass; }
+            if (!string.IsNullOrEmpty(keyaliasName)) { buildConfig.AndroidKeyaliasName = keyaliasName; }
+            if (!string.IsNullOrEmpty(keyaliasPass)) { buildConfig.AndroidKeyaliasPass = keyaliasPass; }
+
+            if (!string.IsNullOrEmpty(keystorePath) || !string.IsNullOrEmpty(keystorePass)
+                || !string.IsNullOrEmpty(keyaliasName) || !string.IsNullOrEmpty(keyaliasPass))
             {
-                buildBuilderConfig.AndroidKeystorePath = androidKeystorePath;
-                buildBuilderConfig.AndroidKeystorePass = androidKeystorePass;
-                buildBuilderConfig.AndroidKeyaliasName = androidKeyaliasName;
-                buildBuilderConfig.AndroidKeyaliasPass = androidKeyaliasPass;
-            }
-            else
-            {
-                AdvancedProjectBuilder.LogError($"Wrong KeystoreData");
+                AdvancedProjectBuilder.LogMessage("Android keystore configuration applied from command line.");
             }
         }
 
-        private static void UpdateIosBuildConfig(AdvancedProjectBuilderConfig buildBuilderConfig)
+        /// <summary>
+        /// Updates iOS-specific build configuration.
+        /// </summary>
+        private static void UpdateIosBuildConfig(AdvancedProjectBuilderConfig buildConfig)
         {
-            string appleDeveloperTeamId = GetParamValue(AppleDeveloperTeamID);
+            var appleDeveloperTeamId = GetParamValue(AppleDeveloperTeamID);
 
             if (!string.IsNullOrEmpty(appleDeveloperTeamId))
             {
-                buildBuilderConfig.EnableAutomaticSigning = true;
-                buildBuilderConfig.AppleDeveloperTeamID = appleDeveloperTeamId;
-                AdvancedProjectBuilder.LogMessage($"EnableAutomaticSigning: ID-'{AppleDeveloperTeamID}'");
+                buildConfig.EnableAutomaticSigning = true;
+                buildConfig.AppleDeveloperTeamID = appleDeveloperTeamId;
+                AdvancedProjectBuilder.LogMessage($"EnableAutomaticSigning: TeamID='{appleDeveloperTeamId}'");
             }
 
-            string appleBuildCocoaPods = GetParamValue(AppleBuildCocoaPods);
-
-            if (bool.TryParse(appleBuildCocoaPods, out bool buildCocoaPods))
+            if (TryGetBoolParam(AppleBuildCocoaPods, out var buildCocoaPods))
             {
-                buildBuilderConfig.BuildCocoaPods = buildCocoaPods;
+                buildConfig.BuildCocoaPods = buildCocoaPods;
                 AdvancedProjectBuilder.LogMessage($"BuildCocoaPods: '{buildCocoaPods}'");
             }
         }
 
-        private static string GetOnStringList(string[] array)
-        {
-            string text = string.Empty;
+        #endregion
 
-            for (int i = 0; i < array.Length; i++)
+        #region Helper Methods
+
+        /// <summary>
+        /// Attempts to parse a boolean parameter.
+        /// </summary>
+        internal static bool TryGetBoolParam(string paramName, out bool result)
+        {
+            string paramValue = GetParamValue(paramName);
+
+            if (string.IsNullOrEmpty(paramValue))
             {
-                text += array[i] + ArgumentSplitSign;
+                result = false;
+                return false;
             }
 
-            return text;
+            if (bool.TryParse(paramValue, out result))
+            {
+                return true;
+            }
+
+            // Present-but-unparseable is a CI mistake, not "unset": fail rather than silently
+            // ignoring the flag. (A missing parameter still returns false above without throwing.)
+            throw new Exception($"Invalid boolean value for '{paramName}': '{paramValue}'. Expected 'true' or 'false'.");
         }
 
-        private static string[] SplitParameter(string parameter)
+        /// <summary>
+        /// Splits a parameter string using the configured separator.
+        /// </summary>
+        internal static string[] SplitParameter(string parameter)
         {
-            return parameter.Split(ArgumentSplitSign);
+            if (string.IsNullOrEmpty(parameter))
+            {
+                return Array.Empty<string>();
+            }
+
+            return parameter
+                  .Split(new[] { ArgumentSplitSign }, StringSplitOptions.RemoveEmptyEntries)
+                  .Select(s => s.Trim())
+                  .Where(s => !string.IsNullOrEmpty(s))
+                  .ToArray();
         }
+
+        #endregion
     }
 }
