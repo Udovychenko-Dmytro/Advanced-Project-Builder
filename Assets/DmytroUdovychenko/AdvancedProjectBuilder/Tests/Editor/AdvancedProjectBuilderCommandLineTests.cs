@@ -86,7 +86,7 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool.Tests
         // ---------- IsSensitiveParameter ----------
 
         [Test]
-        public void IsSensitiveParameter_MasksPasswordsOnly()
+        public void IsSensitiveParameter_RejectsPasswordKeysButAllowsKeystorePathAndAlias()
         {
             Assert.IsTrue(AdvancedProjectBuilderCommandLine.IsSensitiveParameter("ANDROID_KEYSTORE_PASS"));
             Assert.IsTrue(AdvancedProjectBuilderCommandLine.IsSensitiveParameter("ANDROID_KEYALIAS_PASS"));
@@ -515,7 +515,7 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool.Tests
         {
             bool originalAppBundle = EditorUserBuildSettings.buildAppBundle;
             bool originalExportProject = EditorUserBuildSettings.exportAsGoogleAndroidProject;
-            bool originalExpansionFiles = PlayerSettings.Android.useAPKExpansionFiles;
+            bool originalExpansionFiles = AndroidExtension.SplitApplicationBinary;
             bool originalCustomKeystore = PlayerSettings.Android.useCustomKeystore;
 
             try
@@ -533,7 +533,7 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool.Tests
             {
                 EditorUserBuildSettings.buildAppBundle = originalAppBundle;
                 EditorUserBuildSettings.exportAsGoogleAndroidProject = originalExportProject;
-                PlayerSettings.Android.useAPKExpansionFiles = originalExpansionFiles;
+                AndroidExtension.SplitApplicationBinary = originalExpansionFiles;
                 PlayerSettings.Android.useCustomKeystore = originalCustomKeystore;
             }
         }

@@ -37,7 +37,7 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool.Tests
                 nameof(AdvancedProjectBuilderSettings.Version), BindingFlags.Public | BindingFlags.Static);
 
             Assert.IsNotNull(version, "Public release version constant was not found.");
-            Assert.AreEqual("1.3.0", version.GetRawConstantValue());
+            Assert.AreEqual("1.4.0", version.GetRawConstantValue());
         }
 
         private static AdvancedProjectBuilderConfig CreateConfig(bool isCommandLineBuild)
@@ -166,7 +166,7 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool.Tests
             Assert.IsNotNull(
                 typeof(IArchivePathProvider).GetMethod(nameof(IArchivePathProvider.PrepareArchivePath)),
                 "Archive-aware platform implementations need the optional extension point.");
-            Assert.IsFalse(new MinimalPlatformSpecifics() is IArchivePathProvider,
+            Assert.IsNotInstanceOf<IArchivePathProvider>(new MinimalPlatformSpecifics(),
                 "A minimal implementation must not be forced to provide an archive path.");
         }
 

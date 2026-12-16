@@ -12,6 +12,7 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
 {
     public partial class AdvancedProjectBuilderConfig : ScriptableObject
     {
-        //Base partial class for platform extension
+        // A CLI clone has no asset path of its own. Never serialize its source identity.
+        internal string SourceGuid { get; set; }
     }
 }

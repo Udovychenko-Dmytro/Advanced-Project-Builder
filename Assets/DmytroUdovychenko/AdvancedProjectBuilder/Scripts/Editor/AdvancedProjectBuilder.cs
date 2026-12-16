@@ -8,6 +8,7 @@
 
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEditor.Build;
@@ -41,7 +42,10 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
         /// <see cref="BuildOutcome.Failed"/> returned. Callers that ignore the result keep
         /// compiling unchanged.
         /// </returns>
-        public static BuildOutcome Build(AdvancedProjectBuilderConfig buildBuilderConfig)
+        public static BuildOutcome Build(AdvancedProjectBuilderConfig buildBuilderConfig) =>
+            Build(buildBuilderConfig, "API");
+
+        internal static BuildOutcome Build(AdvancedProjectBuilderConfig buildBuilderConfig, string source)
         {
             if (buildBuilderConfig == null)
             {
@@ -49,9 +53,24 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
                 return BuildOutcome.Failed;
             }
 
+            using var lifetime = new ConfigLifetime(buildBuilderConfig);
+            var record = new BuildRecord(buildBuilderConfig, source);
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            var outcome = BuildOutcome.Failed;
             try
             {
-                return PrepareBuild(buildBuilderConfig);
+                outcome = PrepareBuild(buildBuilderConfig, record);
+                if (outcome == BuildOutcome.Succeeded)
+                {
+                    record.result = "Success";
+                    record.stage = "Complete";
+                }
+                return outcome;
+            }
+            catch (OperationCanceledException)
+            {
+                record.result = "Cancelled";
+                throw;
             }
             catch (BuildFailedException) when (!buildBuilderConfig.IsCommandLineBuild)
             {
@@ -60,9 +79,88 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
                 // outcome lets the window surface it instead of only the Console.
                 return BuildOutcome.Failed;
             }
+            finally
+            {
+                if (outcome != BuildOutcome.PlatformSwitched)
+                    record.Complete(timer.Elapsed.TotalSeconds);
+            }
         }
 
-        private static BuildOutcome PrepareBuild(AdvancedProjectBuilderConfig config)
+        // BuildPlayer can unload even saved configs referenced only by the calling stack.
+        // Keep assets loaded without marking them DontSave or losing their signing identity.
+        internal readonly struct ConfigLifetime : IDisposable
+        {
+            private readonly AdvancedProjectBuilderConfig config;
+            private readonly HideFlags previous;
+
+            internal ConfigLifetime(AdvancedProjectBuilderConfig config)
+            {
+                previous = config.hideFlags;
+                var required = EditorUtility.IsPersistent(config)
+                    ? HideFlags.DontUnloadUnusedAsset : HideFlags.HideAndDontSave;
+                this.config = (previous & required) == required ? null : config;
+                if (this.config != null) config.hideFlags = previous | required;
+            }
+
+            public void Dispose()
+            {
+                if (config != null) config.hideFlags = previous;
+            }
+        }
+
+        internal static string OutputFolder(AdvancedProjectBuilderConfig config, string root, bool batch)
+        {
+            if (string.IsNullOrWhiteSpace(root) || root != root.Trim() || File.Exists(root))
+                throw new ArgumentException($"Select a valid build folder for '{config.name}'.");
+            if (!batch) return root;
+            if (string.IsNullOrWhiteSpace(config.name) || !BuildPreflightValidator.IsPortableFileNameSegment(config.name)
+                || config.name.EndsWith(".") || config.name != config.name.Trim())
+                throw new ArgumentException($"Invalid output folder name '{config.name}'.");
+            return Path.Combine(root, config.name);
+        }
+
+        internal static void BuildSequence(IReadOnlyList<AdvancedProjectBuilderConfig> configs, string source = "API")
+        {
+            var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var config in configs)
+            {
+                try
+                {
+                    var errors = BuildPreflightValidator.Validate(config);
+                    if (errors.Count > 0)
+                        throw new BuildFailedException($"[{config.name}] " + string.Join("\n", errors));
+                    if (!folders.Add(Path.GetFullPath(config.BuildPath)))
+                        throw new BuildFailedException($"Duplicate output path for {config.name}.");
+                }
+                catch
+                {
+                    if (config != null) new BuildRecord(config, source).Complete(0);
+                    throw;
+                }
+            }
+
+            var completed = new List<string>();
+            var lifetimes = new List<ConfigLifetime>(configs.Count);
+            try
+            {
+                // Protect later items before starting the first player build.
+                foreach (var config in configs) lifetimes.Add(new ConfigLifetime(config));
+                foreach (var config in configs)
+                {
+                    LogMessage($"[{completed.Count + 1}/{configs.Count} {config.name}] Starting build");
+                    if (Build(config, source) != BuildOutcome.Succeeded)
+                        throw new BuildFailedException($"Build stopped at '{config.name}'.");
+                    completed.Add(config.name);
+                }
+            }
+            finally
+            {
+                foreach (var lifetime in lifetimes) lifetime.Dispose();
+                LogMessage($"Completed {completed.Count}/{configs.Count}: {string.Join(", ", completed)}");
+            }
+        }
+
+        private static BuildOutcome PrepareBuild(AdvancedProjectBuilderConfig config, BuildRecord record)
         {
             // Everything deterministic is validated before a potentially expensive platform
             // switch or any PlayerSettings mutation.
@@ -76,6 +174,7 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
                 return BuildOutcome.Failed;
             }
 
+            record.stage = "Switch platform";
             if (!EnsurePlatformIsCorrect(config, out BuildOutcome platformOutcome))
             {
                 return platformOutcome;
@@ -84,6 +183,7 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
             // Snapshot the global settings the build mutates (versions, bundle id,
             // cloud ids, keystore, ...) and restore them afterwards, so a build does not
             // permanently change the project. The active build target is not switched back.
+            record.stage = "Project settings";
             ProjectSettingsSnapshot snapshot = ProjectSettingsSnapshot.Capture(config.BuildTarget);
 
             try
@@ -91,11 +191,13 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
                 SetPlatformBase(config);
                 SetPlatformSpecifics(config);
 
+                record.version = PlayerSettings.bundleVersion;
+                record.number = GetBuildNumber(config);
                 string buildPath;
-                if (config.IsCommandLineBuild == false)
+                if (config.UsesOutputFolder)
                 {
-                    string version       = PlayerSettings.bundleVersion;
-                    string buildNumber   = GetBuildNumber(config);
+                    string version       = record.version;
+                    string buildNumber   = record.number;
                     string folderPath    = $"{config.BuildPath}/{config.BuildTarget.ToString()}";
                     string fileExtension = GetFileExtension(config);
                     // Windows and Linux have no store build number, so the parentheses are
@@ -115,12 +217,18 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
                 BuildPlayerOptions buildPlayerOptions =
                     CreateBuildPlayerOptions(config, buildPath);
 
-                StartBuild(buildPlayerOptions, config);
+                StartBuild(buildPlayerOptions, config, record);
                 return BuildOutcome.Succeeded;
             }
             finally
             {
-                snapshot.Restore();
+                try { snapshot.Restore(); }
+                catch
+                {
+                    record.stage = "Restore project settings";
+                    record.result = "Failed";
+                    throw;
+                }
             }
         }
 
@@ -138,7 +246,7 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
 
             return new BuildPlayerOptions
             {
-                scenes = GetScenes(),
+                scenes = GetScenes(config),
                 target = config.BuildTarget,
                 options = config.BuildOptions,
                 locationPathName = buildPath,
@@ -146,15 +254,21 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
             };
         }
 
-        private static void StartBuild(BuildPlayerOptions buildPlayerOptions, AdvancedProjectBuilderConfig config)
+        private static void StartBuild(BuildPlayerOptions buildPlayerOptions, AdvancedProjectBuilderConfig config, BuildRecord record)
         {
+            record.stage = "Build player";
             BuildReport report   = BuildPipeline.BuildPlayer(buildPlayerOptions);
             BuildSummary summary = report.summary;
 
+            record.warnings = summary.totalWarnings;
+            record.RecordPlayerResult(summary.result);
             if (summary.result == BuildResult.Succeeded)
             {
                 LogMessage($"Build time - {summary.totalTime.Hours}h:{summary.totalTime.Minutes}m:{summary.totalTime.Seconds}s");
-                TriggerPostBuildProcess(buildPlayerOptions, report, config);
+                record.bytes = (long)summary.totalSize;
+                record.stage = "Post-processing";
+                TriggerPostBuildProcess(buildPlayerOptions, report, config, record);
+                record.stage = "Reveal output";
                 OpenBuildFolder(buildPlayerOptions.locationPathName);
             }
             else
@@ -256,20 +370,31 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
             EditorUtility.RevealInFinder(folderPath);
         }
 
-        private static void TriggerPostBuildProcess(BuildPlayerOptions buildPlayerOptions, BuildReport report, AdvancedProjectBuilderConfig config)
+        private static void TriggerPostBuildProcess(BuildPlayerOptions buildPlayerOptions, BuildReport report, AdvancedProjectBuilderConfig config, BuildRecord record)
         {
             LogMessage("Triggering post-build process...");
             string path = report.summary.outputPath;
 
-            // Allow platform-specific extensions to prepare the archive path
-            IPlatformSpecifics platformSpecifics = AdvancedProjectBuilderSettings.CreatePlatformSpecifics(report.summary.platform);
-            if (platformSpecifics is IArchivePathProvider archivePathProvider)
+            record.PostprocessOutput(report.summary.outputPath, () =>
             {
-                path = archivePathProvider.PrepareArchivePath(path, report);
-            }
+                var platform = AdvancedProjectBuilderSettings.CreatePlatformSpecifics(report.summary.platform);
+                if (platform is IArchivePathProvider provider)
+                    path = provider.PrepareArchivePath(path, report);
 
-            TriggerPostBuildProcessPlatformSpecifics(buildPlayerOptions, report, config);
-            CreateArchive(config, path);
+                TriggerPostBuildProcessPlatformSpecifics(buildPlayerOptions, report, config);
+            });
+            if (config.CreateZip)
+            {
+                record.stage = "Create ZIP";
+                ArchiveUtility.CreateArchive(path);
+                record.archive = BuildRecord.Artifact.Capture(ArchiveUtility.GetArchivePath(path, Directory.Exists(path)));
+            }
+            if (config.WriteBuildReport)
+            {
+                record.stage = "Write report";
+                string destination = BuildReportWriter.Write(config, buildPlayerOptions, report, path, record.number);
+                record.report = BuildRecord.Artifact.Capture(destination);
+            }
         }
 
         private static void TriggerPostBuildProcessPlatformSpecifics(BuildPlayerOptions buildPlayerOptions,
@@ -295,17 +420,14 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
             }
         }
 
-        private static void CreateArchive(AdvancedProjectBuilderConfig config, string path)
+        internal static string[] GetScenes(AdvancedProjectBuilderConfig config)
         {
-            if (config.CreateZip)
-            {
-                ArchiveUtility.CreateArchive(path);
-            }
-        }
+            if (config.OverrideScenes)
+                return (config.Scenes ?? Array.Empty<SceneAsset>())
+                    .Select(scene => scene == null ? string.Empty : AssetDatabase.GetAssetPath(scene)).ToArray();
 
-        private static string[] GetScenes()
-        {
-            return EditorBuildSettings.scenes.Where(scene => scene.enabled).Select(scene => scene.path).ToArray();
+            return EditorBuildSettings.scenes.Where(scene => scene != null && scene.enabled)
+                .Select(scene => scene.path).ToArray();
         }
 
         internal static string GetFileExtension(AdvancedProjectBuilderConfig settings)

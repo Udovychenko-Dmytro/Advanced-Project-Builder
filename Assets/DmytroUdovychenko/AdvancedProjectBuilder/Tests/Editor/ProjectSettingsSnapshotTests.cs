@@ -100,7 +100,7 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool.Tests
                 AndroidBundleVersionCode    = PlayerSettings.Android.bundleVersionCode,
                 AndroidBuildAppBundle       = EditorUserBuildSettings.buildAppBundle,
                 AndroidExportProject        = EditorUserBuildSettings.exportAsGoogleAndroidProject,
-                AndroidUseApkExpansionFiles = PlayerSettings.Android.useAPKExpansionFiles,
+                AndroidUseApkExpansionFiles = AndroidExtension.SplitApplicationBinary,
                 AndroidUseCustomKeystore    = PlayerSettings.Android.useCustomKeystore,
                 AndroidKeystoreName         = PlayerSettings.Android.keystoreName,
                 AndroidKeystorePass         = PlayerSettings.Android.keystorePass,
@@ -122,7 +122,7 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool.Tests
             PlayerSettings.Android.bundleVersionCode    = s.AndroidBundleVersionCode;
             EditorUserBuildSettings.buildAppBundle      = s.AndroidBuildAppBundle;
             EditorUserBuildSettings.exportAsGoogleAndroidProject = s.AndroidExportProject;
-            PlayerSettings.Android.useAPKExpansionFiles = s.AndroidUseApkExpansionFiles;
+            AndroidExtension.SplitApplicationBinary = s.AndroidUseApkExpansionFiles;
             PlayerSettings.Android.useCustomKeystore    = s.AndroidUseCustomKeystore;
             PlayerSettings.Android.keystoreName         = s.AndroidKeystoreName;
             PlayerSettings.Android.keystorePass         = s.AndroidKeystorePass;

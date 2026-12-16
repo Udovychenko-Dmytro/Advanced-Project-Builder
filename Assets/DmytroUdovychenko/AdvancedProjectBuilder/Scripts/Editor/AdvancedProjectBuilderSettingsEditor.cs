@@ -15,6 +15,7 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
     public class AdvancedProjectBuilderSettingsEditor : Editor
     {
         private SerializedProperty m_buildTarget;
+        private bool platformOpen = true;
 
         private IPlatformSpecifics m_platformBase = new BasePlatformExtension();
         private IPlatformSpecifics m_platformSpecifics;
@@ -37,28 +38,23 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
             // platform extension so its serialized properties are never stale or null.
             RefreshPlatformSpecifics();
 
-            EditorGUILayout.BeginVertical();
-
-            GUILayout.Space(10);
-
             m_platformBase.DrawPlatformSpecifics(serializedObject, target);
-
-            if (m_platformSpecifics != null)
+            if (m_platformSpecifics != null &&
+                (m_lastBuildTarget == BuildTarget.Android || m_lastBuildTarget == BuildTarget.iOS ||
+                 m_lastBuildTarget == BuildTarget.StandaloneOSX))
             {
-                GUILayout.Space(10);
-                m_platformSpecifics.DrawPlatformSpecifics(serializedObject, target);
+                if (Section(ref platformOpen, AdvancedProjectBuilderWindow.TargetName(m_lastBuildTarget.ToString()) + " Settings"))
+                    m_platformSpecifics.DrawPlatformSpecifics(serializedObject, target);
             }
-
-            GUILayout.Space(10);
-
-            EditorGUILayout.EndVertical();
-
             serializedObject.ApplyModifiedProperties();
+        }
 
-            if (GUI.changed)
-            {
-                EditorUtility.SetDirty(target);
-            }
+        internal static bool Section(ref bool open, string title)
+        {
+            GUILayout.Space(5);
+            open = EditorGUILayout.BeginFoldoutHeaderGroup(open, title);
+            EditorGUILayout.EndFoldoutHeaderGroup();
+            return open;
         }
 
         private void RefreshPlatformSpecifics()

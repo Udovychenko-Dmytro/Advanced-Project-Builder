@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using static DmytroUdovychenko.AdvancedProjectBuilderTool.AdvancedProjectBuilderSettingsEditor;
 using UnityEngine;
 using UnityEditor;
 using UnityEditor.Build;
@@ -15,6 +16,15 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
         public string[] DefineSymbols;
 
         public bool   CreateZip;
+        public bool WriteBuildReport = true;
+        public bool OverrideScenes;
+        public SceneAsset[] Scenes;
+        public bool OverrideBuildPath;
+        public string ConfigBuildPath;
+
+        internal bool GenerateOutputName { get; set; }
+        internal bool UsesOutputFolder => !IsCommandLineBuild || GenerateOutputName;
+        internal BuildReportWriter.Metadata[] ReportMetadata { get; set; }
 
         public bool   OverrideProductName;
         public string ProductName;
@@ -72,17 +82,57 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
             m_bundleId         = serializedObject.FindProperty(nameof(AdvancedProjectBuilderConfig.BundleId));
         }
 
+        private bool general = true, scenesOpen = true, output = true;
+        private bool symbols, application, services;
+
         public void DrawPlatformSpecifics(SerializedObject serializedObject, Object target)
         {
-            EditorGUILayout.PropertyField(m_buildTarget,     new GUIContent("Build Platform"));
-            EditorGUILayout.PropertyField(m_buildOptions,    new GUIContent("Build Options"));
-            EditorGUILayout.PropertyField(m_buildConfigType, new GUIContent("Build Config Type"));
+            if (Section(ref general, "General Settings"))
+            {
+                EditorGUILayout.PropertyField(m_buildTarget, new GUIContent("Build Platform"));
+                EditorGUILayout.PropertyField(m_buildOptions, new GUIContent("Build Options"));
+                EditorGUILayout.PropertyField(m_buildConfigType, new GUIContent("Build Config Type"));
+            }
+            if (Section(ref scenesOpen, "Scenes"))
+            {
+                var scenes = serializedObject.FindProperty(nameof(AdvancedProjectBuilderConfig.OverrideScenes));
+                EditorGUILayout.PropertyField(scenes);
+                if (scenes.boolValue)
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(AdvancedProjectBuilderConfig.Scenes)), true);
+                else
+                    EditorGUILayout.LabelField("Using enabled scenes from Build Settings", EditorStyles.miniLabel);
+            }
+            if (Section(ref output, "Output & Reports")) DrawOutput(serializedObject);
+            if (Section(ref symbols, "Define Symbols")) DrawDefineSymbols(serializedObject, target);
+            if (Section(ref application, "Application Settings"))
+            {
+                DrawBundleId();
+                DrawProductName();
+            }
+            if (Section(ref services, "Unity Services")) DrawUnityServiceId();
+        }
 
-            DrawDefineSymbols(serializedObject, target);
-            DrawCreateZip();
-            DrawUnityServiceId();
-            DrawBundleId();
-            DrawProductName();
+        private void DrawOutput(SerializedObject serializedObject)
+        {
+            var path = serializedObject.FindProperty(nameof(AdvancedProjectBuilderConfig.OverrideBuildPath));
+            EditorGUILayout.PropertyField(path);
+            if (path.boolValue)
+            {
+                var folder = serializedObject.FindProperty(nameof(AdvancedProjectBuilderConfig.ConfigBuildPath));
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    EditorGUILayout.PropertyField(folder, new GUIContent("Output Folder"));
+                    if (GUILayout.Button("Browse", GUILayout.Width(65)))
+                    {
+                        string selected = EditorUtility.OpenFolderPanel("Build folder", folder.stringValue, "");
+                        if (!string.IsNullOrEmpty(selected))
+                            folder.stringValue = FileUtil.GetProjectRelativePath(selected) is string relative && relative.Length > 0
+                                ? relative : selected;
+                    }
+                }
+            }
+            EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(AdvancedProjectBuilderConfig.WriteBuildReport)));
+            EditorGUILayout.PropertyField(m_createZip, new GUIContent("Create ZIP"));
         }
 
         public void SetPlatformSpecifics(AdvancedProjectBuilderConfig config)
@@ -202,8 +252,6 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
 
         private void DrawDefineSymbols(SerializedObject serializedObject, Object target)
         {
-            GUILayout.Space(10);
-            EditorGUILayout.LabelField("Define Symbols", EditorStyles.boldLabel);
 
             EditorGUILayout.BeginVertical("box");
 
@@ -213,12 +261,13 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
                 SerializedProperty define = m_buildDefine.GetArrayElementAtIndex(i);
                 define.stringValue = EditorGUILayout.TextField($"Define {i + 1}", define.stringValue);
 
-                if (GUILayout.Button("-", GUILayout.Width(20)))
+                bool remove = GUILayout.Button("-", GUILayout.Width(20));
+                EditorGUILayout.EndHorizontal();
+                if (remove)
                 {
                     m_buildDefine.DeleteArrayElementAtIndex(i);
                     break;
                 }
-                EditorGUILayout.EndHorizontal();
             }
 
             if (GUILayout.Button("Add Define Symbol"))
@@ -239,18 +288,8 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
             EditorGUILayout.EndVertical();
         }
 
-        private void DrawCreateZip()
-        {
-            GUILayout.Space(10);
-
-            EditorGUILayout.PropertyField(m_createZip, new GUIContent("Create ZIP"));
-        }
-
         private void DrawUnityServiceId()
         {
-            GUILayout.Space(10);
-
-            EditorGUILayout.LabelField("Unity Service ID", EditorStyles.boldLabel);
             EditorGUILayout.PropertyField(m_overrideCustomServiceId, new GUIContent("Override Service ID"));
 
             if (m_overrideCustomServiceId.boolValue)
@@ -263,9 +302,6 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
 
         private void DrawBundleId()
         {
-            GUILayout.Space(10);
-
-            EditorGUILayout.LabelField("Bundle ID", EditorStyles.boldLabel);
             EditorGUILayout.PropertyField(m_overrideBundleId, new GUIContent("Override Bundle ID"));
 
             if (m_overrideBundleId.boolValue)
@@ -276,9 +312,6 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
 
         private void DrawProductName()
         {
-            GUILayout.Space(10);
-
-            EditorGUILayout.LabelField("Override Product Name", EditorStyles.boldLabel);
             EditorGUILayout.PropertyField(m_overrideProductName, new GUIContent("Override Product Name"));
 
             if (m_overrideProductName.boolValue)

@@ -15,7 +15,6 @@ APPLE_TEAM_ID="${APPLE_TEAM_ID:?Set APPLE_TEAM_ID to your 10-character Apple Dev
   -executeMethod "$BUILD_METHOD" \
   -logFile "$BUILD_PATH_NAME/build.log" \
   \
-  -BUILD_CONFIGURATION_NAME="" \
   -BUILD_PATH="$BUILD_PATH_NAME/$BUILD_FILE_NAME" \
   -BUILD_PLATFORM="iOS" \
   -BUILD_OPTION="Development;CompressWithLz4HC" \

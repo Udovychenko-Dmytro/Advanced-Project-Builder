@@ -7,11 +7,13 @@
 Configuration-driven builds for the editor window and for CI
 
 [![Unity](https://img.shields.io/badge/Unity-2022.3%2B-black?style=flat-square&logo=unity&logoColor=white)](#requirements)
-[![version](https://img.shields.io/badge/version-1.3.0-blue?style=flat-square&label=Version)](Assets/DmytroUdovychenko/AdvancedProjectBuilder/CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-1.4.0-blue?style=flat-square&label=Version)](Assets/DmytroUdovychenko/AdvancedProjectBuilder/CHANGELOG.md)
 [![license](https://img.shields.io/badge/license-MIT-brightgreen?style=flat-square&label=License)](Assets/DmytroUdovychenko/AdvancedProjectBuilder/LICENSE.txt)
 ![platform](https://img.shields.io/badge/Platform-Editor%20Only-blue?style=flat-square)
 
-[![download](https://img.shields.io/badge/download-Advanced_Project_Builder_1.3.0-2ea44f?style=for-the-badge&logo=unity&logoColor=white&labelColor=555555)](https://github.com/Udovychenko-Dmytro/Advanced-Project-Builder/releases/download/v1.3.0/AdvancedProjectBuilder-1.3.0.unitypackage)
+<!-- Enable the download badge after publication.
+[![download](https://img.shields.io/badge/download-Advanced_Project_Builder_1.4.0-2ea44f?style=for-the-badge&logo=unity&logoColor=white&labelColor=555555)](https://github.com/Udovychenko-Dmytro/Advanced-Project-Builder/releases/download/v1.4.0/AdvancedProjectBuilder-1.4.0.unitypackage)
+-->
 
 </div>
 
@@ -38,11 +40,11 @@ for Android, and macOS with Xcode (and CocoaPods, if used) for iOS and macOS.
 
 ## Installation
 
-The current release is `version 1.3.0`.
+This source tree targets `version 1.4.0`.
 
-**From a release**
+**From a release, once published**
 
-1. Download `AdvancedProjectBuilder-1.3.0.unitypackage` from the
+1. Download `AdvancedProjectBuilder-1.4.0.unitypackage` from the
    [Releases page](https://github.com/Udovychenko-Dmytro/Advanced-Project-Builder/releases).
 2. Import it via `Assets > Import Package > Custom Package`.
 
@@ -62,13 +64,34 @@ Upgrading from 1.2 renames folders and classes; the migration notes are in the
 
 ## Editor usage
 
-Open `Tools > DmytroUdovychenko > AdvancedProjectBuilder`. The window lists every
-configuration asset and offers four actions:
+Open `Tools > DmytroUdovychenko > AdvancedProjectBuilder`.
 
-- **Build** – run the build with the selected configuration.
-- **Open** – edit the configuration in the inspector.
-- **Duplicate** – copy an existing configuration.
-- **Delete** – remove a configuration.
+Search **Configurations** by name or filter by platform. Select a row to edit it alongside
+the list. In narrow windows use **Open** and **Back**. Choose **+ New Config** to create a
+profile or use **...** for Duplicate, Rename, Show in Project and Delete. The profile shows
+its target, format, configuration type and latest local result.
+
+Choose **Browse** to set the default output folder. Each profile can override the folder
+and scene list. **Build** runs a single profile. Drag rows with filters cleared to set
+the order. Check rows for the active platform and use **Build Selected** to run the queue.
+The count includes checked profiles hidden by filters. **Clear** resets the selection.
+
+### Build history
+
+**Build History** keeps the last 100 attempts on this machine for this project. Search
+by profile name, platform or result. Select an entry for version, build number, Unity
+version, source, warnings, duration, player size and the stage where a failure occurred.
+Open the saved profile by GUID, reveal the output or ZIP, or open the JSON report.
+Missing and replaced artifacts have disabled links. You can still reveal a changed
+output folder. Files that have changed stay disabled. Folder checks compare nested
+names, file sizes and modification times in the background, skipping Finder and
+thumbnail caches. **Clear History** keeps all build files.
+
+History includes the window, CLI and C# API even with **Write Build Report** off.
+Validation failures with a resolved profile are recorded. A platform switch and queued
+items that never ran do not count. Keep `UserSettings/AdvancedProjectBuilder/BuildHistory.json`
+local and out of version control. It contains file paths. Reports next to builds remain
+independent, and old reports are not imported.
 
 When the configuration targets a platform other than the active one, the editor switches the
 build target, reports it, and asks you to press **Build** again: switching schedules a domain
@@ -113,7 +136,8 @@ BUILD_PATH_NAME="${BUILD_PATH_NAME:-$HOME/Builds}"
   -ANDROID_KEYALIAS_NAME="Advanced Project Builder"
 ```
 
-Every parameter is optional and overrides the configuration asset. Omitting
+Explicit parameters override a temporary copy of the configuration. Omit unused arguments.
+See [sequential builds](Assets/DmytroUdovychenko/AdvancedProjectBuilder/README.md#configuration-overrides-and-sequential-builds) for batch examples. Omitting
 `-BUILD_CONFIGURATION_NAME` builds from a transient default configuration.
 
 **Failures exit non-zero.** A failed build, an empty build path, a missing named
@@ -143,8 +167,11 @@ and in the [PDF guide](Assets/DmytroUdovychenko/AdvancedProjectBuilder/Advanced%
 
 | Parameter | Meaning |
 |---|---|
-| `BUILD_CONFIGURATION_NAME` | Configuration asset to load; empty means a transient default |
-| `BUILD_PATH` | Output path, including the file name and extension |
+| `BUILD_CONFIGURATION_NAME` | One name or a semicolon-separated queue. Omit for a transient default |
+| `BUILD_PATH` | Exact output for one build, root folder for a queue. Defaults to the configuration folder override |
+| `BUILD_SCENES` | Ordered scene paths or unique names separated by semicolons |
+| `WRITE_BUILD_REPORT` | Write a JSON report beside the final artifact (default true) |
+| `BUILD_REPORT_METADATA` | Public report fields such as `sha=abc;run=42` |
 | `BUILD_PLATFORM` | `Android`, `iOS`, `StandaloneOSX`, `StandaloneWindows`, `StandaloneWindows64`, `StandaloneLinux64` |
 | `BUILD_OPTION` | `BuildOptions` values separated by `;` |
 | `BUILD_DEFINES` | Build-only scripting defines separated by `;`; Player Settings are not modified |
@@ -154,7 +181,8 @@ and in the [PDF guide](Assets/DmytroUdovychenko/AdvancedProjectBuilder/Advanced%
 | `BUNDLE_ID` | Bundle identifier |
 | `CREATE_ZIP` | `true` / `false` — archive the build output |
 
-**Unity Services** — all three go together; passing only some of them fails the build.
+**Unity Services** — omit all three to keep the preset. Supply both IDs with `true`.
+Use `-UNITY_SERVICE_ID_OVERRIDE=false` alone to disable a preset override.
 
 | Parameter | Meaning |
 |---|---|
@@ -187,9 +215,8 @@ Passwords are never serialized into a configuration asset. Command-line builds r
 the explicit arguments first and then from the `ANDROID_KEYSTORE_PASS` and
 `ANDROID_KEYALIAS_PASS` environment variables; editor builds use machine-local EditorPrefs
 with the same environment fallback. Prefer the environment variables in CI so passwords never
-appear in process arguments. Only the two `*_PASS` values are masked in the log — the keystore
-path and alias name are printed, because a wrong path is the common CI failure and hiding it
-makes the log useless.
+appear in process arguments. The argument parser logs recognized parameter names only.
+Build steps may log settings and paths. Unity and CI tools may record the command line.
 
 No signing key ships with this repository or with the released package; provide your own.
 

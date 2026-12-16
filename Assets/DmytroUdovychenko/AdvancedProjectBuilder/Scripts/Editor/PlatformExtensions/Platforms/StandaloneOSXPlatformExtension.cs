@@ -28,8 +28,6 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
 
         public void DrawPlatformSpecifics(SerializedObject serializedObject, Object target)
         {
-            EditorGUILayout.LabelField("StandaloneOSX Settings", EditorStyles.boldLabel);
-
             EditorGUILayout.PropertyField(m_createXcodeProject, new GUIContent("Create Xcode Project"));
             EditorGUILayout.PropertyField(m_enableAutomaticSigning, new GUIContent("Enable Automatic Signing"));
 

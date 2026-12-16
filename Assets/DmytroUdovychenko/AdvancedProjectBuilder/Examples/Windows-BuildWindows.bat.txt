@@ -13,7 +13,6 @@ set BUILD_FILE_NAME=Commandline-Windows.exe
   -projectPath "%PROJECT_PATH%" ^
   -executeMethod "%BUILD_METHOD%" ^
   -logFile "%BUILD_PATH_NAME%\\build.log" ^
-  -BUILD_CONFIGURATION_NAME="" ^
   -BUILD_PATH="%BUILD_PATH_NAME%\\%PRODUCT_NAME%\\%BUILD_FILE_NAME%" ^
   -BUILD_PLATFORM="StandaloneWindows" ^
   -BUILD_OPTION="Development;CompressWithLz4HC" ^

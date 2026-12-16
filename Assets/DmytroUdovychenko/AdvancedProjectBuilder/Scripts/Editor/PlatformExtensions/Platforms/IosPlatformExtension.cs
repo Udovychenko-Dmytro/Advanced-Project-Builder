@@ -26,8 +26,6 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
 
         public void DrawPlatformSpecifics(SerializedObject serializedObject, Object target)
         {
-            EditorGUILayout.LabelField("iOS Settings", EditorStyles.boldLabel);
-
             EditorGUILayout.PropertyField(m_enableAutomaticSigning, new GUIContent("Enable Automatic Signing"));
 
             if (m_enableAutomaticSigning.boolValue)

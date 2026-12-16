@@ -9,6 +9,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
 using UnityEditor;
 using UnityEngine;
 
@@ -60,6 +61,20 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
 
         #endregion
 
+        private const string BuildScenes = "BUILD_SCENES";
+        private const string WriteReport = "WRITE_BUILD_REPORT";
+        private const string ReportMetadata = "BUILD_REPORT_METADATA";
+        private static readonly HashSet<string> KnownArguments = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            BuildConfigName, BuildPath, BuildPlatformParam, BuildOptionsParam,
+            BuildDefines, CreateZip, BundleId, BuildVersion,
+            BundleVersionNumber, ProductName, OverrideUnityServiceId, UnityProjectId,
+            UnityProjectOrganizationId, AndroidBuildAppBundle, AndroidSplitAppBinary, AndroidUseKeystore,
+            AndroidKeystorePath, AndroidKeystorePass, AndroidKeyaliasName, AndroidKeyaliasPass,
+            AppleDeveloperTeamID, AppleBuildCocoaPods,
+            BuildScenes, WriteReport, ReportMetadata
+        };
+
         internal static IReadOnlyDictionary<string, string> _commandLineArguments;
 
         /// <summary>
@@ -69,23 +84,82 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
         {
             try
             {
-                _commandLineArguments = GetCommandlineArguments();
-                string buildConfiguration = GetParamValue(BuildConfigName);
-
-                AdvancedProjectBuilderConfig buildConfig = GetOrCreateBuildConfig(buildConfiguration);
-
-                AdvancedProjectBuilder.LogMessage($"BuildConfig: {buildConfig.name}. Updating build configuration from command line arguments.");
-
-                UpdateBuildConfig(buildConfig);
-
-                AdvancedProjectBuilder.LogMessage("Starting build process...");
-                AdvancedProjectBuilder.Build(buildConfig);
+                _commandLineArguments = ParseArguments(Environment.GetCommandLineArgs());
+                RunConfigurations(GetParamValue(BuildConfigName));
             }
             catch (Exception ex)
             {
                 AdvancedProjectBuilder.LogError($"Build failed with exception: {ex.Message}\n{ex.StackTrace}");
                 EditorApplication.Exit(1);
             }
+        }
+
+        internal static void RunConfigurations(string rawNames)
+        {
+            string[] names = rawNames == null ? new string[] { null } : rawNames.Split(';').Select(n => n.Trim()).ToArray();
+            bool batch = names.Length > 1;
+            if (rawNames != null && (names.Any(string.IsNullOrWhiteSpace)
+                || names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Length))
+                throw new ArgumentException("Configuration names must be non-empty and unique.");
+            if (batch && (GetParamValue(BundleId) != null || GetParamValue(ProductName) != null))
+                throw new ArgumentException("BUNDLE_ID and BUILD_PRODUCT_NAME cannot be shared across a batch.");
+            if (batch)
+                AdvancedProjectBuilder.LogWarning("Command-line overrides apply to every configuration in the batch.");
+
+            var pending = new List<AdvancedProjectBuilderConfig>();
+            try
+            {
+                foreach (string name in names)
+                {
+                    var source = GetOrCreateBuildConfig(name);
+                    var config = name == null ? source : UnityEngine.Object.Instantiate(source);
+                    pending.Add(config);
+                    // BuildPlayer unloads unused assets, including transient configurations still in the queue.
+                    config.hideFlags = HideFlags.HideAndDontSave;
+                    config.name = source.name;
+                    config.SourceGuid = BuildRecord.GuidOf(source);
+                    try
+                    {
+                        UpdateBuildConfig(config);
+                        if (batch || GetParamValue(BuildPath) == null)
+                        {
+                            string root = GetParamValue(BuildPath) ?? (config.OverrideBuildPath ? config.ConfigBuildPath : null);
+                            config.BuildPath = AdvancedProjectBuilder.OutputFolder(config, root, batch);
+                            config.GenerateOutputName = true;
+                        }
+                    }
+                    catch
+                    {
+                        new BuildRecord(config, "CLI").Complete(0);
+                        throw;
+                    }
+                }
+                AdvancedProjectBuilder.BuildSequence(pending, "CLI");
+            }
+            finally
+            {
+                foreach (var config in pending)
+                    UnityEngine.Object.DestroyImmediate(config);
+            }
+        }
+
+        internal static SceneAsset ResolveScene(string token)
+        {
+            if (token.EndsWith(".unity", StringComparison.OrdinalIgnoreCase))
+            {
+                var asset = AssetDatabase.LoadAssetAtPath<SceneAsset>(token);
+                if (asset != null) return asset;
+            }
+            else
+            {
+                var matches = AssetDatabase.FindAssets("t:Scene", new[] { "Assets" })
+                    .Select(AssetDatabase.GUIDToAssetPath)
+                    .Where(path => string.Equals(Path.GetFileNameWithoutExtension(path), token, StringComparison.OrdinalIgnoreCase))
+                    .ToArray();
+                if (matches.Length == 1) return AssetDatabase.LoadAssetAtPath<SceneAsset>(matches[0]);
+                if (matches.Length > 1) throw new ArgumentException($"Ambiguous scene '{token}'. Specify the full asset path.");
+            }
+            throw new ArgumentException($"Scene '{token}' was not found.");
         }
 
         #region Configuration Management
@@ -168,27 +242,29 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
         /// <summary>
         /// Parses command-line arguments into a dictionary.
         /// </summary>
-        private static IReadOnlyDictionary<string, string> GetCommandlineArguments()
+        internal static IReadOnlyDictionary<string, string> ParseArguments(IEnumerable<string> commandLineRawArguments)
         {
-            string[]                   commandLineRawArguments = Environment.GetCommandLineArgs();
             Dictionary<string, string> arguments               = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (string argument in commandLineRawArguments)
             {
                 if (!IsValidArgument(argument))
                 {
+                    if (argument.StartsWith(ArgumentStartSign, StringComparison.Ordinal)
+                        && KnownArguments.Contains(argument.Substring(ArgumentStartSign.Length)))
+                        throw new ArgumentException($"Expected {argument}=value.");
                     continue;
                 }
 
                 (string key, string value) = ParseArgument(argument);
 
-                if (string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(value))
-                {
-                    continue;
-                }
-
-                arguments[key] = value;
-                LogArgument(key, value);
+                if (!KnownArguments.Contains(key)) continue;
+                if (string.IsNullOrWhiteSpace(value))
+                    throw new ArgumentException($"Missing value for {key}.");
+                if (arguments.ContainsKey(key))
+                    throw new ArgumentException($"Duplicate argument {key}.");
+                arguments.Add(key, value);
+                AdvancedProjectBuilder.LogMessage($"CommandLine Argument: {key} supplied");
             }
 
             return arguments;
@@ -221,26 +297,13 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
             return (key, value);
         }
 
-        /// <summary>
-        /// Logs an argument, masking sensitive data.
-        /// </summary>
-        private static void LogArgument(string key, string value)
-        {
-            string displayValue = IsSensitiveParameter(key) ? "***" : value;
-            AdvancedProjectBuilder.LogMessage($"CommandLine Argument: {key}={displayValue}");
-        }
-
-        /// <summary>
-        /// Checks if a parameter contains sensitive data.
-        ///
-        /// Only passwords are masked. "KEY" used to be masked as well, which hid
-        /// ANDROID_KEYSTORE_PATH, ANDROID_KEYALIAS_NAME and ANDROID_USE_KEYSTORE — none of them
-        /// secret, and a wrong keystore path is one of the most common CI build failures. Hiding
-        /// it made those logs unusable for diagnosis.
-        /// </summary>
+        // Reject common secret names in public report metadata.
         internal static bool IsSensitiveParameter(string key)
         {
-            return key.Contains("PASS", StringComparison.OrdinalIgnoreCase);
+            return key.Contains("PASS", StringComparison.OrdinalIgnoreCase)
+                || key.Contains("TOKEN", StringComparison.OrdinalIgnoreCase)
+                || key.Contains("SECRET", StringComparison.OrdinalIgnoreCase)
+                || key.EndsWith("_KEY", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>
@@ -268,6 +331,15 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
             SetBuildOptions(buildConfig);
             SetDefines(buildConfig);
             SetCreateZip(buildConfig);
+            if (TryGetBoolParam(WriteReport, out bool writeReport))
+                buildConfig.WriteBuildReport = writeReport;
+            buildConfig.ReportMetadata = BuildReportWriter.ParseMetadata(GetParamValue(ReportMetadata));
+            string scenes = GetParamValue(BuildScenes);
+            if (scenes != null)
+            {
+                buildConfig.Scenes = scenes.Split(';').Select(token => ResolveScene(token.Trim())).ToArray();
+                buildConfig.OverrideScenes = true;
+            }
 
             // Project settings
             SetProductName(buildConfig);
@@ -304,7 +376,8 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
 
             // Enum.IsDefined rejects out-of-range numeric strings (e.g. "999") that
             // Enum.TryParse would otherwise accept as a bogus target.
-            if (Enum.TryParse<BuildTarget>(buildTargetRaw, true, out BuildTarget parsedTarget)
+            if (!buildTargetRaw.Contains(",")
+                && Enum.TryParse<BuildTarget>(buildTargetRaw, true, out BuildTarget parsedTarget)
                 && Enum.IsDefined(typeof(BuildTarget), parsedTarget))
             {
                 buildConfig.BuildTarget = parsedTarget;
@@ -328,6 +401,8 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
             }
 
             string[] definesList = SplitParameter(buildDefinesRaw);
+            if (definesList.Length == 0)
+                throw new ArgumentException("BUILD_DEFINES requires at least one symbol.");
 
             // Assign to the config so PrepareBuild passes them to this player's
             // BuildPlayerOptions.extraScriptingDefines without mutating Player Settings.
@@ -407,6 +482,7 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
             // them is not an error. This is documented behaviour, so it stays.
             if (hasOverrideFlag && !overrideUnityService)
             {
+                buildConfig.OverrideUnityServiceId = false;
                 if (hasProjectId || hasOrganizationId)
                 {
                     AdvancedProjectBuilder.LogWarning(
@@ -454,13 +530,16 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
             }
 
             string[] optionsParts = SplitParameter(buildOptionsRaw);
+            if (optionsParts.Length == 0)
+                throw new ArgumentException("BUILD_OPTION requires at least one option.");
             BuildOptions finalOptions = BuildOptions.None;
 
             foreach (var part in optionsParts)
             {
                 var trimmed = part.Trim();
 
-                if (Enum.TryParse<BuildOptions>(trimmed, true, out BuildOptions parsedOption)
+                if (!trimmed.Contains(",")
+                    && Enum.TryParse<BuildOptions>(trimmed, true, out BuildOptions parsedOption)
                     && Enum.IsDefined(typeof(BuildOptions), parsedOption))
                 {
                     finalOptions |= parsedOption;

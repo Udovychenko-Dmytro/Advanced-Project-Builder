@@ -23,7 +23,7 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
 
     public static class AdvancedProjectBuilderSettings
     {
-        public const string Version    = "1.3.0";
+        public const string Version    = "1.4.0";
         public const string Name       = "AdvancedProjectBuilder";
         public const string DebugName  = "[" + Name +"]";
         public const string FolderPath = "Assets/DmytroUdovychenko/" + Name;

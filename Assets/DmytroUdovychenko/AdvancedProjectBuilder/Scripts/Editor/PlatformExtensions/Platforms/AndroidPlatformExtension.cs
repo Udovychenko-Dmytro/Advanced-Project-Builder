@@ -28,6 +28,18 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
         private const string KeystorePassEnvVar      = "ANDROID_KEYSTORE_PASS";
         private const string KeyaliasPassEnvVar      = "ANDROID_KEYALIAS_PASS";
 
+        // Keep the serialized setting and CLI flag stable across the Unity 6 API rename.
+        internal static bool SplitApplicationBinary
+        {
+#if UNITY_6000_0_OR_NEWER
+            get => PlayerSettings.Android.splitApplicationBinary;
+            set => PlayerSettings.Android.splitApplicationBinary = value;
+#else
+            get => PlayerSettings.Android.useAPKExpansionFiles;
+            set => PlayerSettings.Android.useAPKExpansionFiles = value;
+#endif
+        }
+
         private SerializedProperty m_useAppBundle;
         private SerializedProperty m_splitApplicationBinary;
         private SerializedProperty m_useKeystore;
@@ -46,8 +58,6 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
 
         public void DrawPlatformSpecifics(SerializedObject serializedObject, Object target)
         {
-            EditorGUILayout.LabelField("Android Settings", EditorStyles.boldLabel);
-
             EditorGUILayout.PropertyField(m_useAppBundle, new GUIContent("Build App Bundle (AAB)"));
             EditorGUILayout.PropertyField(m_splitApplicationBinary,  new GUIContent("Split Application Binary (OBB)"));
             GUILayout.Space(10);
@@ -73,12 +83,12 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
             // global Build Settings "Export Project" toggle, which changes output to a Gradle
             // directory and makes both the requested extension and archive verification wrong.
             EditorUserBuildSettings.exportAsGoogleAndroidProject = false;
-            PlayerSettings.Android.useAPKExpansionFiles = config.SplitApplicationBinary;
+            AndroidExtension.SplitApplicationBinary = config.SplitApplicationBinary;
             PlayerSettings.Android.useCustomKeystore    = config.UseKeystore;
 
             AdvancedProjectBuilder.LogMessage($"Set buildAppBundle: {config.UseAppBundle}");
             AdvancedProjectBuilder.LogMessage("Set exportAsGoogleAndroidProject: false");
-            AdvancedProjectBuilder.LogMessage($"Set useAPKExpansionFiles: {config.SplitApplicationBinary}");
+            AdvancedProjectBuilder.LogMessage($"Set SplitApplicationBinary: {config.SplitApplicationBinary}");
             AdvancedProjectBuilder.LogMessage($"Set useCustomKeystore: {config.UseKeystore}");
 
             if (config.UseKeystore)

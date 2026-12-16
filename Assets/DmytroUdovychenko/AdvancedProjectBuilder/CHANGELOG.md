@@ -3,6 +3,23 @@
 All notable changes to Advanced Project Builder are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] - Release candidate
+
+- Fixed output links after failed post-processing. History now checks nested file metadata and handles equivalent output paths on case-insensitive volumes.
+- Updated the configuration window with side-by-side editing, compact navigation, filters, grouped settings and last-build status.
+- Added local history for the last 100 build attempts with results, failure stages and links to profiles and artifacts.
+- Updated the illustrated PDF with a quick start, queue examples, report settings and troubleshooting.
+
+- Added ordered scene overrides, configuration output folders, sequential builds and JSON reports.
+- CLI builds use temporary copies and reject duplicate or blank arguments, composite targets and empty option lists.
+- Fixed the Unity Services disable flag for saved presets and rejected missing CLI values and empty define lists.
+- Checked output folders before starting a queue and prevented Windows/Linux ZIPs from including the project root.
+- Kept saved configurations loaded until the entire build queue and its reports finish.
+- Fixed define removal in the inspector and added scrolling to the configuration list.
+- Updated Android split binary settings for Unity 6 while keeping Unity 2022.3 support.
+- Stopped logging unknown command-line arguments. Report metadata rejects common secret names.
+- Fixed relative ZIP paths on macOS and preserved previous archives when compression fails.
+
 ## [1.3.0] - 2026-07-24
 
 The packaged tool requires **Unity 2022.3 LTS or newer**. CI verifies the compatibility

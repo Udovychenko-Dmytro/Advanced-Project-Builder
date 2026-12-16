@@ -29,37 +29,41 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
                 throw new Exception($"{ToolName} `path` not found: {path}");
             }
 
-            string directoryPath  = Path.GetDirectoryName(path) ?? Environment.CurrentDirectory;
-            string trimmedPath    = path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            bool isAppBundle      = isDirectory
-                                    && string.Equals(Path.GetExtension(trimmedPath), ".app",
-                                                     StringComparison.OrdinalIgnoreCase);
-            string targetBaseName = isFile
-                ? Path.GetFileName(path)
-                : isAppBundle
-                    ? Path.GetFileNameWithoutExtension(trimmedPath)
-                    : Path.GetFileName(trimmedPath);
-            string zipFileName    = $"{targetBaseName}{ArchiveExtension}";
-            string zipPath        = Path.Combine(directoryPath, zipFileName);
+            path = Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (string.IsNullOrEmpty(Path.GetFileName(path)) || !Path.IsPathRooted(path))
+                throw new ArgumentException("Cannot archive a volume root.", nameof(path));
 
-            if (File.Exists(zipPath))
-            {
-                Debug.Log($"{ToolName}  ✔ ZIP file Exist. Removing: {zipPath}");
-                File.Delete(zipPath);
-            }
+            string directoryPath = Path.GetDirectoryName(path) ?? Environment.CurrentDirectory;
+            string zipPath = GetArchivePath(path, isDirectory);
 
-            if (isFile)
+            // Finish writing beside the destination before replacing a previous build.
+            string pending = Path.Combine(directoryPath, $".apb-{Guid.NewGuid():N}.zip");
+            try
             {
-                // *.apk for example
-                CreateZipFromFile(path, zipPath);
+                if (isFile)
+                    CreateZipFromFile(path, pending);
+                else
+                    CreateZipFromDirectory(path, pending);
+
+                if (File.Exists(zipPath))
+                    File.Replace(pending, zipPath, null);
+                else
+                    File.Move(pending, zipPath);
             }
-            else if (isDirectory)
+            finally
             {
-                // windows build for example
-                CreateZipFromDirectory(path, zipPath);
+                if (File.Exists(pending))
+                    File.Delete(pending);
             }
 
             Debug.Log($"{ToolName}  ✔ ZIP file Created: {zipPath}");
+        }
+
+        internal static string GetArchivePath(string path, bool directory)
+        {
+            string trimmed = path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            return directory && string.Equals(Path.GetExtension(trimmed), ".app", StringComparison.OrdinalIgnoreCase)
+                ? Path.ChangeExtension(trimmed, ArchiveExtension) : trimmed + ArchiveExtension;
         }
 
         private static void CreateZipFromFile(string filePath, string zipPath)

@@ -56,7 +56,7 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
 
             ValidateBuildPath(config, errors);
             ValidateBuildTarget(config, errors);
-            ValidateScenes(errors);
+            ValidateScenes(config, errors);
             ValidateProductAndVersion(config, errors);
             ValidateDefineSymbols(config, errors);
             ValidateOverrides(config, errors);
@@ -86,7 +86,31 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
 
             try
             {
-                Path.GetFullPath(config.BuildPath);
+                string fullPath = Path.GetFullPath(config.BuildPath);
+                string folder = config.UsesOutputFolder
+                    ? Path.Combine(fullPath, config.BuildTarget.ToString())
+                    : Path.GetDirectoryName(fullPath);
+                for (string parent = folder; !string.IsNullOrEmpty(parent); parent = Path.GetDirectoryName(parent))
+                {
+                    if (Directory.Exists(parent)) break;
+                    if (!File.Exists(parent)) continue;
+                    errors.Add($"A file blocks the output folder: {parent}.");
+                    break;
+                }
+
+                // These players archive their entire containing folder, including any unrelated files.
+                if (!config.UsesOutputFolder && config.CreateZip
+                    && (config.BuildTarget == BuildTarget.StandaloneWindows
+                        || config.BuildTarget == BuildTarget.StandaloneWindows64
+                        || config.BuildTarget == BuildTarget.StandaloneLinux64))
+                {
+                    for (var dir = new DirectoryInfo(Application.dataPath); dir != null; dir = dir.Parent)
+                    {
+                        if (!string.Equals(folder, dir.FullName, StringComparison.OrdinalIgnoreCase)) continue;
+                        errors.Add("Choose a dedicated player folder for ZIP. The selected folder contains project assets.");
+                        break;
+                    }
+                }
             }
             catch (Exception exception) when (
                 exception is ArgumentException
@@ -154,28 +178,19 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
             }
         }
 
-        private static void ValidateScenes(ICollection<string> errors)
+        private static void ValidateScenes(AdvancedProjectBuilderConfig config, ICollection<string> errors)
         {
-            EditorBuildSettingsScene[] enabledScenes = EditorBuildSettings.scenes
-                .Where(scene => scene != null && scene.enabled)
-                .ToArray();
+            string[] scenes = AdvancedProjectBuilder.GetScenes(config);
+            if (scenes.Length == 0)
+                errors.Add(config.OverrideScenes ? "No scenes selected in the configuration."
+                    : "No enabled scenes are configured in Build Settings.");
 
-            if (enabledScenes.Length == 0)
-            {
-                errors.Add("No enabled scenes are configured in Build Settings.");
-                return;
-            }
+            foreach (string path in scenes)
+                if (string.IsNullOrWhiteSpace(path) || AssetDatabase.LoadAssetAtPath<SceneAsset>(path) == null)
+                    errors.Add($"Enabled build scenes do not exist: {(string.IsNullOrWhiteSpace(path) ? "<empty>" : path)}.");
 
-            string[] missingScenes = enabledScenes
-                .Where(scene => string.IsNullOrWhiteSpace(scene.path)
-                                || AssetDatabase.LoadAssetAtPath<SceneAsset>(scene.path) == null)
-                .Select(scene => string.IsNullOrWhiteSpace(scene.path) ? "<empty>" : scene.path)
-                .ToArray();
-
-            if (missingScenes.Length > 0)
-            {
-                errors.Add($"Enabled build scenes do not exist: {string.Join(", ", missingScenes)}.");
-            }
+            if (config.OverrideScenes && scenes.Distinct(StringComparer.OrdinalIgnoreCase).Count() != scenes.Length)
+                errors.Add("Duplicate scenes in the configuration.");
         }
 
         private static void ValidateProductAndVersion(
@@ -187,7 +202,7 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
             {
                 errors.Add("Product name is empty.");
             }
-            else if (!config.IsCommandLineBuild && !IsPortableFileNameSegment(productName))
+            else if (config.UsesOutputFolder && !IsPortableFileNameSegment(productName))
             {
                 errors.Add(
                     $"Product name '{productName}' contains characters that are unsafe in build paths.");
@@ -200,14 +215,14 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
             {
                 errors.Add("Build version is empty.");
             }
-            else if (!config.IsCommandLineBuild && !IsPortableFileNameSegment(buildVersion))
+            else if (config.UsesOutputFolder && !IsPortableFileNameSegment(buildVersion))
             {
                 errors.Add(
                     $"Build version '{buildVersion}' contains characters that are unsafe in build paths.");
             }
         }
 
-        private static bool IsPortableFileNameSegment(string value)
+        internal static bool IsPortableFileNameSegment(string value)
         {
             return !value.Any(character =>
                 char.IsControl(character)
@@ -514,7 +529,7 @@ namespace DmytroUdovychenko.AdvancedProjectBuilderTool
             string expectedExtension,
             ICollection<string> errors)
         {
-            if (!config.IsCommandLineBuild || string.IsNullOrEmpty(expectedExtension)
+            if (config.UsesOutputFolder || string.IsNullOrEmpty(expectedExtension)
                                            || string.IsNullOrWhiteSpace(config.BuildPath))
             {
                 return;
